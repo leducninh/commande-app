@@ -6,6 +6,12 @@ export interface ChangelogEntry { date: string; items: string[] }
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    date: "2026-11-30",
+    items: [
+      "Connexion : l'URL Odoo proposée par défaut est maintenant https://wala-prod-test42-42770727.dev.odoo.com (celle enregistrée sur l'ancienne base test35 est remplacée automatiquement).",
+    ],
+  },
+  {
     date: "2026-11-27",
     items: [
       "MEA réservées à un type de client : le mot « Retail » (ou « Revendeur ») dans le nom = réservée aux REVENDEURS, le mot « Institut » = réservée aux INSTITUTS. Si c'est le nom de la MEA (ou toutes ses variantes), la MEA n'est proposée qu'à ce type de client ; si ce n'est qu'une variante (« Essentiel RETAIL »), seule cette variante est réservée. INSTITUT = champ Famille (x_famille_id) contenant « Institut » ou « Esth » ; sinon REVENDEUR. Appliqué à la Préparation de RDV (MEA, variantes proposées, Offre prévue), à Mes MEA et au tableau de bord. Un client qui a déjà pris la MEA la garde dans sa liste.",

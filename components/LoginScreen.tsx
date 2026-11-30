@@ -22,11 +22,13 @@ interface Props {
 }
 
 // Valeurs proposées à la toute première connexion (aucune config enregistrée).
-const DEFAULT_URL = "https://wala-prod-test35-40892627.dev.odoo.com";
+const DEFAULT_URL = "https://wala-prod-test42-42770727.dev.odoo.com";
+// Anciennes URLs par défaut : une config enregistrée avec l'une d'elles passe à la nouvelle.
+const OLD_DEFAULT_URLS = ["https://wala-prod-test35-40892627.dev.odoo.com"];
 const DEFAULT_LOGIN = "@drhauschka.fr";
 
 // La base Odoo se déduit de l'URL : premier élément du nom d'hôte.
-// https://wala-prod-test35-40892627.dev.odoo.com → wala-prod-test35-40892627
+// https://wala-prod-test42-42770727.dev.odoo.com → wala-prod-test42-42770727
 // https://monentreprise.odoo.com → monentreprise
 export function dbFromUrl(url: string): string {
   const u = url.trim();
@@ -49,7 +51,7 @@ export default function LoginScreen({ onLogin }: Props) {
       const raw = localStorage.getItem(LS_CONFIG);
       if (raw) {
         const cfg = JSON.parse(raw);
-        setUrl(cfg.url || DEFAULT_URL);
+        setUrl(!cfg.url || OLD_DEFAULT_URLS.includes(String(cfg.url).trim().replace(/\/+$/, "")) ? DEFAULT_URL : cfg.url);
         setLogin(cfg.login || DEFAULT_LOGIN);
       }
     } catch {}
