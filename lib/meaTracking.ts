@@ -188,8 +188,15 @@ export async function loadCampaigns(session: odoo.OdooSession): Promise<Campaign
   const offerIds = Array.from(offerName.keys()).sort((a, b) => b - a);   // plus récentes d'abord
   for (const oid of offerIds) {
     const name = offerName.get(oid)!;
-    const { key, variant } = campaignOf(name);
+    const split = campaignOf(name), variant = split.variant;
+    let key = split.key;
     if (!fold(key)) continue;
+    // Nom plus précis donné par les modèles de devis liés : offre « MEA Edition
+    // Limités 2026 - Standard », modèle « MEA Edition Limités 2026 - Mascara Longue
+    // Tenue Prune - Standard » → MEA « MEA Edition Limités 2026 - Mascara Longue Tenue Prune ».
+    const tKeys = Array.from(new Set(Array.from(tplsOfOffer.get(oid) || []).map(tid => tplById.get(tid)).filter(Boolean)
+      .map(t => campaignOf(String(t.name || "")).key)));
+    if (tKeys.length === 1 && fold(tKeys[0]).startsWith(fold(key)) && fold(tKeys[0]) !== fold(key)) key = tKeys[0];
     const c = byKey.get(key) || { key, offers: [], active: false, templateIds: [], templateStarts: [] };
     c.offers.push({ id: oid, name, variant });
     for (const tid of Array.from(tplsOfOffer.get(oid) || [])) {
