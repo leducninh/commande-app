@@ -8,6 +8,7 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     date: "2026-11-30",
     items: [
+      "Connexion : l'URL Odoo proposée par défaut est maintenant https://wala-prod-main-6102180.dev.odoo.com (celle enregistrée sur les anciennes bases test35 / test42 est remplacée automatiquement).",
       "Tableau de bord : le graphique « CA par mois » est remplacé par le tableau « CA Equipes Terrain », identique à celui d'Odoo (Tableaux de bord → CA Equipes Terrain) : aujourd'hui (commandes saisies / expédiées), mois en cours (réalisé, budget, écart, R/O en vert / orange selon le temps passé, commandes en cours) et cumul YTD direct & indirect, par équipe et par vendeur. Budgets, équipes et définitions des calculs sont lus dans le tableau de bord Odoo ; les montants sont recalculés en direct.",
       "Préparation de RDV : la carte « Offres 2026 » compte aussi les offres en devis (ex. « 4 faites · 1 en devis · 5 à proposer »).",
       "Préparation de RDV : les menus « Offre à proposer » restent en blanc (plus de fond vert quand une variante est choisie).",
