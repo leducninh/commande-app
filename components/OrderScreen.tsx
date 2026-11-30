@@ -44,6 +44,7 @@ import { eventOnDay, ALLDAY_FIELDS, linkedPartnerId } from "@/lib/calendar";
 import { pickClientAmong } from "@/lib/clients";
 import { SHOW_PRODUCT_IMAGES } from "@/lib/features";
 import { asset } from "@/lib/appTarget";
+import { campaignOf } from "@/lib/meaTracking";
 
 // ── Palette ───────────────────────────────────────────────────────────────────
 const C = {
@@ -4317,7 +4318,7 @@ function CatalogStep({ session, loyaltyPrograms, cart, onQtyChange, freeItems, o
     paidSet: string;          // articles de vente du modèle (pour regrouper les paliers)
     prefix: string;           // nom avant le 1er « - » (« MEA Essentiels du quotidien 2026 »)
   };
-  const meaPrefix = (name: string) => { const f = fold(String(name || "")).trim(); const i = f.indexOf(" - "); return (i > 0 ? f.slice(0, i) : f).trim(); };
+  const meaPrefix = (name: string) => fold(campaignOf(String(name || "")).key).trim();
   const parseTemplates = async (templates: any[]): Promise<MeaParsed[]> => {
     const tlm = await templateLineMeta(session);
     const lineIds: number[] = templates.flatMap(t => t.sale_order_template_line_ids || []);
@@ -4977,9 +4978,11 @@ function CatalogStep({ session, loyaltyPrograms, cart, onQtyChange, freeItems, o
             ) : (
               /* Vue groupée (Liste ET Cartes) : un bloc par MEA (couleur, titre), ses variantes dedans */
               (() => {
-                // Groupe = nom avant le premier « - » (« MEA Cures 2026 - Standard… » → « MEA Cures 2026 »).
-                const groupOf = (n: string) => { const i = n.indexOf(" - "); return (i > 0 ? n.slice(0, i) : n).trim(); };
-                const variantOf = (n: string) => { const i = n.indexOf(" - "); return i > 0 ? n.slice(i + 3).trim() : n; };
+                // Groupe = nom de la MEA sans le niveau (lib/meaTracking campaignOf) :
+                // « MEA Cures 2026 - Standard… » → « MEA Cures 2026 » ; « MEA Edition Limités 2026 -
+                // Mascara Longue Tenue Prune - Standard » → « … - Mascara Longue Tenue Prune ».
+                const groupOf = (n: string) => campaignOf(n).key;
+                const variantOf = (n: string) => campaignOf(n).variant;
                 const groups: { key: string; items: any[] }[] = [];
                 for (const t of shownTemplates) {
                   const k = groupOf(String(t.name || ""));

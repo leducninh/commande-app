@@ -77,13 +77,33 @@ export interface MeaData {
   tracking: TrackingModel | null;                // null : modèle Studio pas encore créé
 }
 
-// Campagne = nom avant le PREMIER « - » (« MEA Noël 2026 - Essentiel - Exclusif
-// retail » → « MEA Noël 2026 ») : toutes les variantes d'une MEA forment une
-// seule campagne (avant : coupe au dernier « - », d'où plusieurs « MEA Noël »).
-const campaignOf = (name: string) => {
+// Campagne = nom de la MEA, sans les segments de NIVEAU en fin de nom (Standard,
+// Essentiel, Premium, TG VIP, Référencement, Groupement, Exclusif…, Retail,
+// Institut) ; ces segments forment la variante. Ainsi « MEA Noël 2026 -
+// Essentiel - Exclusif retail » → « MEA Noël 2026 », mais « MEA Edition Limités
+// 2026 - Mascara Longue Tenue Prune - Standard » → « MEA Edition Limités 2026 -
+// Mascara Longue Tenue Prune » (une MEA par produit d'édition limitée).
+// Les « - » entre parenthèses (« Groupement (Kare Santé - Anton & Willem) ») ne coupent pas.
+const TIER_RE = /^(standard|essentiel|premium|tg\b|vip\b|r[ée]f[ée]rencement|groupement|exclusif|retail|revendeur|institut)/i;
+const splitDash = (n: string) => {
+  const parts: string[] = []; let depth = 0, start = 0;
+  for (let i = 0; i < n.length; i++) {
+    const ch = n[i];
+    if (ch === "(") depth++;
+    else if (ch === ")") depth = Math.max(0, depth - 1);
+    else if (depth === 0 && n.startsWith(" - ", i)) { parts.push(n.slice(start, i)); start = i + 3; i += 2; }
+  }
+  parts.push(n.slice(start));
+  return parts.map(x => x.trim()).filter(Boolean);
+};
+export const campaignOf = (name: string) => {
   const n = name.trim();
-  const i = n.indexOf(" - ");
-  return i > 0 ? { key: n.slice(0, i).trim(), variant: n.slice(i + 3).trim() } : { key: n, variant: n };
+  const parts = splitDash(n);
+  if (parts.length < 2) return { key: n, variant: n };
+  let k = parts.length;
+  while (k > 1 && TIER_RE.test(parts[k - 1])) k--;
+  if (k === parts.length) k = 1;   // aucun niveau reconnu : coupe au premier « - » (comme avant)
+  return { key: parts.slice(0, k).join(" - "), variant: parts.slice(k).join(" - ") };
 };
 export const planKey = (campaign: string, clientId: number) => `${campaign}|${clientId}`;
 
