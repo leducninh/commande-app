@@ -12,6 +12,7 @@ export interface SalesStats {
   months: { cur: number[]; prev: number[]; prevFull: number[] };   // 12 mois ; prevFull = N-1 complet
   kpi: { cur: number; prev: number; ordersCur: number; ordersPrev: number; clientsCur: number; clientsPrev: number };
   caFromOdoo: boolean;   // CA lu dans les champs Odoo « CA à date N / N-1 »
+  caFromInvoices: boolean;   // carte « CA HT » : factures − avoirs de la période
 }
 
 // Champs Odoo « CA à date N » / « CA à date N-1 » de la fiche client, repérés
@@ -92,6 +93,32 @@ export async function loadSalesStats(session: odoo.OdooSession): Promise<SalesSt
       fromOdoo = true;
     } catch (e) { if (odoo.isNetworkError(e)) throw e; /* champs illisibles : calcul sur commandes */ }
   }
+  // Carte « CA HT » : somme des FACTURES de la période (date = date de facture),
+  // avoirs en négatif (montant HT signé), hors annulées — clients dont je suis le
+  // Vendeur. N : du 1er janvier à aujourd'hui ; N-1 : même période l'an dernier.
+  let fromInvoices = false;
+  try {
+    const day = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    const base: any[] = [["move_type", "in", ["out_invoice", "out_refund"]], ["state", "!=", "cancel"],
+      ["partner_id.commercial_partner_id.user_id", "=", session.uid]];
+    const total = async (from: string, to: string) => {
+      const dom = [...base, ["invoice_date", ">=", from], ["invoice_date", "<=", to]];
+      try {
+        const r: any[] = await odoo.callMethod(session, "account.move", "formatted_read_group", [dom, [], ["amount_untaxed_signed:sum"]]);
+        return Number(r?.[0]?.["amount_untaxed_signed:sum"]) || 0;
+      } catch (e) {
+        if (odoo.isNetworkError(e)) throw e;
+        const r: any[] = await odoo.callMethod(session, "account.move", "read_group", [dom, ["amount_untaxed_signed"], []], { lazy: false });
+        return Number(r?.[0]?.amount_untaxed_signed) || 0;
+      }
+    };
+    const [invCur, invPrev] = await Promise.all([
+      total(`${y}-01-01`, day(now)),
+      total(`${y - 1}-01-01`, day(prevTo)),
+    ]);
+    kpi.cur = invCur; kpi.prev = invPrev; fromInvoices = true;
+  } catch (e) { if (odoo.isNetworkError(e)) throw e; /* factures illisibles : CA ci-dessus */ }
+
   const ids = Array.from(sums.keys());
   const clientRows = ids.length ? await odoo.searchRead(session, "res.partner", [["id", "in", ids]], sync.CLIENT_FIELDS, 0) : [];
   const clients: ClientStat[] = clientRows.map((c: any) => {
@@ -100,7 +127,7 @@ export async function loadSalesStats(session: odoo.OdooSession): Promise<SalesSt
   });
   kpi.clientsCur = clients.filter(c => c.cur > 0).length;
   kpi.clientsPrev = clients.filter(c => c.prev > 0).length;
-  const data = { year: y, clients, months, kpi, caFromOdoo: fromOdoo };
+  const data = { year: y, clients, months, kpi, caFromOdoo: fromOdoo, caFromInvoices: fromInvoices };
   _cache = { uid: session.uid, at: Date.now(), data };
   return data;
 }

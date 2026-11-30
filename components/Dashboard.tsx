@@ -37,7 +37,9 @@ function Card({ title, right, children }: { title: string; right?: React.ReactNo
 function Evol({ cur, prev }: { cur: number; prev: number }) {
   if (!prev) return <span style={{ fontSize: 12, color: C.muted }}>N-1 : —</span>;
   const pct = Math.round(((cur - prev) / prev) * 100);
-  const up = pct >= 0;
+  // Variation arrondie à 0 % : en gris, sans flèche (ni hausse ni baisse).
+  if (pct === 0) return <span style={{ fontSize: 12, fontWeight: 700, color: C.muted }}>= 0 % <span style={{ fontWeight: 500 }}>vs N-1</span></span>;
+  const up = pct > 0;
   return (
     <span style={{ fontSize: 12, fontWeight: 700, color: up ? C.green : C.red }}>
       {up ? "▲" : "▼"} {up ? "+" : ""}{pct} % <span style={{ color: C.muted, fontWeight: 500 }}>vs N-1</span>
@@ -88,7 +90,7 @@ export default function Dashboard({ session, onClose, onOpenClient, onToast }: {
           <HomeButton size={38} />
           <div style={{ flex: 1 }}>
             <div style={{ fontSize: 24, fontWeight: 800, color: C.text }}>Mon tableau de bord</div>
-            <div style={{ fontSize: 12.5, color: C.muted }}>Du 1er janvier au {today} {st?.year || ""}, comparé à la même période {st ? st.year - 1 : "N-1"} · {st?.caFromOdoo ? "CA : champs Odoo « CA à date » (comme la fiche client) · commandes et graphique : commandes confirmées HT" : "commandes confirmées, CA HT"}</div>
+            <div style={{ fontSize: 12.5, color: C.muted }}>Du 1er janvier au {today} {st?.year || ""}, comparé à la même période {st ? st.year - 1 : "N-1"} · {st?.caFromInvoices ? "CA HT : factures − avoirs (date de facture) · commandes : commandes confirmées" : st?.caFromOdoo ? "CA : champs Odoo « CA à date » (comme la fiche client) · commandes : commandes confirmées HT" : "commandes confirmées, CA HT"}</div>
           </div>
           <LogoutButton />
         </div>
