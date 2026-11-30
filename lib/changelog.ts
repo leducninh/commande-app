@@ -8,7 +8,7 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     date: "2026-11-30",
     items: [
-      "Tableau de bord, carte « CA HT » : somme des factures de la période (date de facture), avoirs en négatif, hors annulées, pour les clients dont tu es le Vendeur — comparée à la même période l'an dernier. Variation arrondie à 0 % : affichée en gris « = 0 % » (avant : flèche verte).",
+      "Tableau de bord, carte « CA HT » : somme des factures de la période (date de facture), avoirs en négatif, hors annulées, + CA indirect (commandes étiquetées « CA indirect »), pour les clients dont tu es le Vendeur — comparée à la même période l'an dernier. Variation arrondie à 0 % : affichée en gris « = 0 % » (avant : flèche verte).",
       "Nouvelle icône de Flow (onglet du navigateur, écran d'accueil / PWA) : vague blanche sur dégradé turquoise → indigo, comme l'étiquette « Flow » des devis dans Odoo.",
       "Tableau de bord, « CA Equipes Terrain » : nouvelle présentation — période en pastilles avec barre du temps passé, R/O en pastilles vertes / orange, objectif dépassé en vert (« +… € »), lignes d'équipe et total distinguées, colonne des vendeurs fixe au défilement.",
       "Tableau de bord, « CA Equipes Terrain » : contenu lu dans l'instantané du tableau de bord Odoo (avant : fichier initial vide → « équipes introuvables ») ; vendeurs repérés par leur identifiant Odoo comme dans la feuille REPORTING.",

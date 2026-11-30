@@ -94,8 +94,8 @@ export async function loadSalesStats(session: odoo.OdooSession): Promise<SalesSt
     } catch (e) { if (odoo.isNetworkError(e)) throw e; /* champs illisibles : calcul sur commandes */ }
   }
   // Carte « CA HT » : somme des FACTURES de la période (date = date de facture),
-  // avoirs en négatif (montant HT signé), hors annulées — clients dont je suis le
-  // Vendeur. N : du 1er janvier à aujourd'hui ; N-1 : même période l'an dernier.
+  // avoirs en négatif (montant HT signé), hors annulées, + CA INDIRECT — clients
+  // dont je suis le Vendeur. N : du 1er janvier à aujourd'hui ; N-1 : même période l'an dernier.
   let fromInvoices = false;
   try {
     const day = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -112,11 +112,30 @@ export async function loadSalesStats(session: odoo.OdooSession): Promise<SalesSt
         return Number(r?.[0]?.amount_untaxed_signed) || 0;
       }
     };
-    const [invCur, invPrev] = await Promise.all([
+    // CA INDIRECT (commandes étiquetées « CA indirect », non annulées) : ajouté,
+    // comme dans les champs Odoo « CA à date ». Bornes en heure locale.
+    const utc = (d: Date) => toOdoo(d);
+    const indirect = async (from: Date, to: Date) => {
+      const dom = [["tag_ids", "ilike", "CA indirect"], ["state", "!=", "cancel"],
+        ["partner_id.commercial_partner_id.user_id", "=", session.uid],
+        ["date_order", ">=", utc(from)], ["date_order", "<", utc(to)]];
+      try {
+        const r: any[] = await odoo.callMethod(session, "sale.order", "formatted_read_group", [dom, [], ["amount_untaxed:sum"]]);
+        return Number(r?.[0]?.["amount_untaxed:sum"]) || 0;
+      } catch (e) {
+        if (odoo.isNetworkError(e)) throw e;
+        const r: any[] = await odoo.callMethod(session, "sale.order", "read_group", [dom, ["amount_untaxed"], []], { lazy: false });
+        return Number(r?.[0]?.amount_untaxed) || 0;
+      }
+    };
+    const endOf = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1);
+    const [invCur, invPrev, indCur, indPrev] = await Promise.all([
       total(`${y}-01-01`, day(now)),
       total(`${y - 1}-01-01`, day(prevTo)),
+      indirect(curFrom, endOf(now)).catch(e => { if (odoo.isNetworkError(e)) throw e; return 0; }),
+      indirect(prevFrom, endOf(prevTo)).catch(e => { if (odoo.isNetworkError(e)) throw e; return 0; }),
     ]);
-    kpi.cur = invCur; kpi.prev = invPrev; fromInvoices = true;
+    kpi.cur = invCur + indCur; kpi.prev = invPrev + indPrev; fromInvoices = true;
   } catch (e) { if (odoo.isNetworkError(e)) throw e; /* factures illisibles : CA ci-dessus */ }
 
   const ids = Array.from(sums.keys());
