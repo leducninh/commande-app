@@ -30,10 +30,17 @@ const STATUS = {
 
 // Nom de la variante proposée, sans le nom de la MEA ni le palier entre parenthèses :
 // « MEA Edition Limités 2026 - Mascara Longue Tenue Prune - Standard » → « Mascara Longue Tenue Prune - Standard ».
-function chosenLabel(key: string, name: string): string {
+function chosenLabel(key: string, name: string, full = false): string {
   let n = String(name || "").trim();
   if (n.toLowerCase().startsWith(key.toLowerCase() + " - ")) n = n.slice(key.length + 3);
-  return n.replace(/\s*\([^)]*\)\s*$/, "").trim() || n;
+  if (full) return n;
+  return n.replace(/\s*\(.*$/, "").trim() || n;
+}
+// Libellés des variantes d'une MEA : courts, sauf si deux se ressemblent
+// (« Groupement (Kare Santé…) » / « Groupement (Ambassadeurs Elsie) »).
+function variantLabels(key: string, variants: { id: number; name: string }[]): Map<number, string> {
+  const short = variants.map(v => chosenLabel(key, v.name));
+  return new Map(variants.map((v, i) => [v.id, short.filter(x => x === short[i]).length > 1 ? chosenLabel(key, v.name, true) : short[i]]));
 }
 
 export default function RdvPrepModal({ session, client, onClose: onCloseProp, onToast, onCreateQuote }: {
@@ -195,8 +202,9 @@ export default function RdvPrepModal({ session, client, onClose: onCloseProp, on
                         {pc0.variants.length ? (() => {
                           // Offre prévue = une variante (modèle de devis) de la MEA.
                           const tsel = plannedTpl(pc0);
+                          const labels = variantLabels(pc.campaign.key, pc0.variants);
                           return (
-                            <select value={tsel ?? ""} title={tsel != null ? chosenLabel(pc.campaign.key, pc0.variants.find(v => v.id === tsel)?.name || "") : ""}
+                            <select value={tsel ?? ""} title={tsel != null ? chosenLabel(pc.campaign.key, pc0.variants.find(v => v.id === tsel)?.name || "", true) : ""}
                               onChange={e => {
                                 const tid = e.target.value ? Number(e.target.value) : null;
                                 const off = tid ? pc.campaign.offers.find(o => o.templateIds?.includes(tid)) : null;
@@ -204,7 +212,7 @@ export default function RdvPrepModal({ session, client, onClose: onCloseProp, on
                               }}
                               style={{ width: 150, height: 32, borderRadius: 8, border: `1px solid ${tsel != null ? C.teal : C.border}`, background: tsel != null ? C.tealSoft : C.white, fontSize: 12.5, fontFamily: "inherit" }}>
                               <option value="">Offre prévue…</option>
-                              {pc0.variants.map(v => <option key={v.id} value={v.id}>{chosenLabel(pc.campaign.key, v.name)}</option>)}
+                              {pc0.variants.map(v => <option key={v.id} value={v.id}>{labels.get(v.id)}</option>)}
                             </select>
                           );
                         })() : (

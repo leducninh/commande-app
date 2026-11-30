@@ -172,8 +172,17 @@ export const namePct = (n: string) => Number(((/(\d+(?:[.,]\d+)?)\s*%\s*(?:de\s+
 // (« ----- Éléments de PLV … ----- », S01/S02), testeurs, PLV et kits ne le sont pas.
 export const isSaleProduct = (p: any) => /^1/.test(String(p?.default_code || "").trim()) && !/^\s*[-–—]{3,}/.test(String(p?.name || ""));
 
+// Variantes d'une MEA = ses modèles de devis ACTIFS uniquement (les archivés ne
+// servent qu'à dater la MEA et à la retrouver). Un même nom n'est gardé qu'une
+// fois (le plus récent).
+export function variantTemplates(templates: any[], c: MeaCampaign): any[] {
+  const pool = templatesOf(templates, c).filter(t => t.active !== false).sort((a, b) => b.id - a.id);
+  const seen = new Set<string>();
+  return pool.filter(t => { const k = fold(String(t.name || "")); if (seen.has(k)) return false; seen.add(k); return true; });
+}
+
 export function campaignBase(ctx: TemplateCtx, c: MeaCampaign): CampaignBase {
-  const tpls = templatesOf(ctx.templates, c);
+  const tpls = variantTemplates(ctx.templates, c);
   const linesOf = (tpl: any) => ctx.tLines.filter(l => (tpl.sale_order_template_line_ids || []).includes(l.id) && l.product_id && !l.display_type);
   const isKit = (l: any) => (ctx.tlm.discount ? Number(l[ctx.tlm.discount]) || 0 : 0) >= 99.99 || !!(ctx.tlm.freeType && l[ctx.tlm.freeType]);
   const isSaleLine = (l: any) => isSaleProduct(ctx.pMap.get(m2oId(l.product_id)!));
@@ -241,9 +250,15 @@ function proposeFor(base: CampaignBase, chosen: PrepVariant, n1Map: Map<number, 
     const byN1 = [...products].sort((a, b) => b.n1 - a.n1);
     for (let i = 0; diff > 0 && i < 200; i++) { const x = byN1[i % byN1.length]; const st = saleStep(x.product); x.proposal += st; diff -= st; }
     reason = `${single ? "Offre" : auto ? "Variante conseillée" : "Variante"} « ${vName} » (${chosen.total} u.)${auto && !single ? ` : le client a acheté ${Math.round(n1Total)} u. de ces produits en ${y - 1} (année complète) — c'est le plus grand palier atteint par ses achats` : ""}. Quantités réparties selon ses achats ${y - 1}.`;
-  } else if (chosen.total > 0) {
+  } else if (chosen.total > 0 && products.some(x => x.templateQty > 0)) {
     products.forEach(x => { x.proposal = x.templateQty; });
     reason = `${single ? "Offre" : "Variante"} « ${vName} » (${chosen.total} u.) : pas d'achat de ces produits en ${y - 1}, quantités du modèle.`;
+  } else if (chosen.total > 0 && products.length) {
+    // Pas d'achat N-1 et modèle sans quantités : palier réparti à parts égales.
+    products.forEach(x => { x.proposal = Math.floor(chosen.total / products.length / saleStep(x.product)) * saleStep(x.product); });
+    let diff = chosen.total - products.reduce((s, x) => s + x.proposal, 0);
+    for (let i = 0; diff > 0 && i < 200; i++) { const x = products[i % products.length]; const st = saleStep(x.product); x.proposal += st; diff -= st; }
+    reason = `${single ? "Offre" : "Variante"} « ${vName} » (${chosen.total} u.) : pas d'achat de ces produits en ${y - 1}, palier réparti à parts égales.`;
   } else {
     products.forEach(x => { x.proposal = x.templateQty || snap(x.product, x.n1); });
     reason = single ? `Quantités libres (pas de palier dans l'offre) : proposition d'après les achats ${y - 1} du client.` : `Variante « ${vName} » : quantités libres, d'après les achats ${y - 1}.`;
@@ -295,8 +310,8 @@ export async function currentYearCampaigns(session: odoo.OdooSession, campaigns:
 // Contexte des modèles (lignes, articles) pour une liste de campagnes.
 export async function loadTemplateCtx(session: odoo.OdooSession, campaigns: MeaCampaign[]): Promise<TemplateCtx> {
   const tlm = await templateLineMeta(session);
-  const templates: any[] = await odoo.searchRead(session, "sale.order.template", [["active", "in", [true, false]]], ["id", "name", "sale_order_template_line_ids"], 0).catch(() => []);
-  const used = campaigns.flatMap(c => templatesOf(templates, c));
+  const templates: any[] = await odoo.searchRead(session, "sale.order.template", [["active", "in", [true, false]]], ["id", "name", "active", "sale_order_template_line_ids"], 0).catch(() => []);
+  const used = campaigns.flatMap(c => variantTemplates(templates, c));
   const lineIds = used.flatMap(t => t.sale_order_template_line_ids || []);
   const tLines: any[] = lineIds.length ? await odoo.searchRead(session, "sale.order.template.line", [["id", "in", lineIds]],
     ["id", "product_id", "product_uom_qty", "display_type", "sequence", ...(tlm.discount ? [tlm.discount] : []), ...(tlm.freeType ? [tlm.freeType] : [])], 0, "sequence, id") : [];
@@ -442,7 +457,7 @@ export async function loadRdvPrep(session: odoo.OdooSession, client: any): Promi
   const kind = clientKind(cRow);
   const dropped = new Set<number>();
   for (const c of active) {
-    const tpls = templatesOf(templates, c);
+    const tpls = variantTemplates(templates, c);
     const unfit = tpls.filter(tp => !nameFits(String(tp.name || ""), kind));
     if (unfit.length < tpls.length) unfit.forEach(tp => dropped.add(tp.id));
   }
