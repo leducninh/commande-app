@@ -4314,6 +4314,7 @@ function CatalogStep({ session, loyaltyPrograms, cart, onQtyChange, freeItems, o
     items: MeaLine[]; gifts: { product: any; qty: number; type: string; afterIdx: number }[]; paid: Record<number, number>;
     rows: ({ note: { name: string; type: "line_note" | "line_section" } } | { item: MeaLine })[];
     code?: string;            // code de l'article MEA (7…)
+    lineDiscount?: number;    // remise des lignes payantes du modèle (la plus fréquente) — devis d'implantation
     programId?: number;       // promo Odoo liée
     paidSet: string;          // articles de vente du modèle (pour regrouper les paliers)
     prefix: string;           // nom avant le 1er « - » (« MEA Essentiels du quotidien 2026 »)
@@ -4348,6 +4349,7 @@ function CatalogStep({ session, loyaltyPrograms, cart, onQtyChange, freeItems, o
     return templates.map(t => {
       const ids = new Set<number>(t.sale_order_template_line_ids || []);
       const out: MeaParsed = { id: t.id, name: t.name, notes: [], items: [], gifts: [], paid: {}, rows: [], paidSet: "", prefix: meaPrefix(t.name) };
+      const discCount = new Map<number, number>();
       const pushNote = (n: { name: string; type: "line_note" | "line_section" }) => { out.notes.push(n); out.rows.push({ note: n }); };
       const tLines = lines.filter((l: any) => ids.has(l.id));
       // Article MEA : 1er article dont le code commence par 7 (hors présentoirs 7000…
@@ -4388,9 +4390,13 @@ function CatalogStep({ session, loyaltyPrograms, cart, onQtyChange, freeItems, o
         const sale = !tester && isSaleProduct(product);
         const item: MeaLine = { product, qty, price, kind: tester ? "tester" : sale ? "paid" : "other" };
         out.items.push(item); out.rows.push({ item });
+        if (discount > 0 && !tester) discCount.set(discount, (discCount.get(discount) || 0) + 1);
         if (sale) out.paid[product.id] = (out.paid[product.id] || 0) + qty;
       }
       out.paidSet = Object.keys(out.paid).map(Number).sort((x, y) => x - y).join(",");
+      // Remise du modèle : celle portée par le plus de lignes (à égalité, la plus forte).
+      const best = Array.from(discCount.entries()).sort((a, b) => b[1] - a[1] || b[0] - a[0])[0];
+      if (best) out.lineDiscount = Math.round(best[0] * 100) / 100;
       return out;
     });
   };
@@ -4456,6 +4462,12 @@ function CatalogStep({ session, loyaltyPrograms, cart, onQtyChange, freeItems, o
       if (template.internalNote || template.shipDate || template.offerCode) onTemplateApplied(template.name, { note: template.internalNote, shipDate: template.shipDate, code: template.offerCode });
       if (implant) {
         if (orderType === "" && meta?.implantValues.length) setOrderType(meta.implantValues[0]);
+        // Remise du modèle de devis : appliquée à toutes les lignes du devis
+        // d'implantation (remise finale, modifiable dans « Remise »).
+        if (v.lineDiscount && v.lineDiscount > 0) {
+          const g = template.name, pct = Math.min(100, v.lineDiscount);
+          setGroupDiscounts(prev => prev[g] ? prev : { ...prev, [g]: pct });
+        }
       } else {
         const ownOffer = [...v.items, ...v.gifts].some(i => Array.isArray(i.product?.x_offre_produit_id));
         const offer = ownOffer ? undefined : offerFor(template.name);

@@ -8,6 +8,7 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     date: "2026-11-30",
     items: [
+      "Devis d'implantation : la remise portée par les lignes du modèle de devis (Odoo) est reprise comme remise du devis et appliquée à TOUTES ses lignes (remise finale, comme la remise saisie). Elle reste modifiable dans le champ « Remise ». Lignes à remises différentes : celle du plus grand nombre de lignes.",
       "Connexion : l'URL Odoo proposée par défaut est maintenant https://wala-prod-main-6102180.dev.odoo.com (celle enregistrée sur les anciennes bases test35 / test42 est remplacée automatiquement).",
       "Tableau de bord : le graphique « CA par mois » est remplacé par le tableau « CA Equipes Terrain », identique à celui d'Odoo (Tableaux de bord → CA Equipes Terrain) : aujourd'hui (commandes saisies / expédiées), mois en cours (réalisé, budget, écart, R/O en vert / orange selon le temps passé, commandes en cours) et cumul YTD direct & indirect, par équipe et par vendeur. Budgets, équipes et définitions des calculs sont lus dans le tableau de bord Odoo ; les montants sont recalculés en direct.",
       "Préparation de RDV : la carte « Offres 2026 » compte aussi les offres en devis (ex. « 4 faites · 1 en devis · 5 à proposer »).",
