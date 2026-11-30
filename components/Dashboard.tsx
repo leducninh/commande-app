@@ -12,6 +12,7 @@ import { loadMeaData, eligibleCount, type MeaData } from "@/lib/meaTracking";
 import TopFlop from "@/components/TopFlop";
 import VisitPriority from "@/components/VisitPriority";
 import MeaDashboard from "@/components/MeaTracking";
+import CaEquipesTable from "@/components/CaEquipesTable";
 import { getMineOnly } from "@/lib/clients";
 
 const C = {
@@ -20,7 +21,6 @@ const C = {
 };
 const fmtEUR = (n: number) => new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR", maximumFractionDigits: 0 }).format(n);
 const fmtK = (n: number) => n >= 1000 ? `${Math.round(n / 1000)} k€` : `${Math.round(n)} €`;
-const MONTHS = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
 
 function Card({ title, right, children }: { title: string; right?: React.ReactNode; children: React.ReactNode }) {
   return (
@@ -55,43 +55,6 @@ function Kpi({ label, value, sub }: { label: string; value: React.ReactNode; sub
   );
 }
 
-// CA par mois : année en cours vs N-1 (barres groupées, survol = détail).
-function MonthChart({ st }: { st: SalesStats }) {
-  const [hover, setHover] = useState<number | null>(null);
-  const nowM = new Date().getMonth();
-  const max = Math.max(1, ...st.months.cur, ...st.months.prevFull);
-  const H = 160;
-  return (
-    <div>
-      <div style={{ display: "flex", gap: 14, fontSize: 12, color: C.textSec, marginBottom: 10 }}>
-        <span><span style={{ display: "inline-block", width: 10, height: 10, borderRadius: 2, background: C.teal, marginRight: 5 }} />{st.year}</span>
-        <span><span style={{ display: "inline-block", width: 10, height: 10, borderRadius: 2, background: C.prev, marginRight: 5 }} />{st.year - 1}</span>
-      </div>
-      <div style={{ position: "relative" as const, display: "grid", gridTemplateColumns: "repeat(12, minmax(0, 1fr))", gap: 6, alignItems: "end", height: H, borderBottom: `1px solid ${C.border}` }}>
-        {MONTHS.map((m, i) => {
-          const cur = st.months.cur[i], prev = st.months.prevFull[i];
-          return (
-            <div key={m} onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)} onClick={() => setHover(h => h === i ? null : i)}
-              style={{ height: "100%", display: "flex", alignItems: "flex-end", justifyContent: "center", gap: 2, cursor: "default", background: hover === i ? "rgba(15,23,42,0.04)" : "transparent", borderRadius: 6 }}>
-              <div className="grow-y" style={{ animationDelay: `${i * 30}ms`, width: "38%", height: `${(prev / max) * 100}%`, background: C.prev, borderRadius: "4px 4px 0 0", minHeight: prev ? 2 : 0 }} />
-              <div className="grow-y" style={{ animationDelay: `${i * 30 + 90}ms`, width: "38%", height: `${(cur / max) * 100}%`, background: i <= nowM ? C.teal : "transparent", borderRadius: "4px 4px 0 0", minHeight: cur ? 2 : 0 }} />
-            </div>
-          );
-        })}
-        {hover != null && (
-          <div style={{ position: "absolute" as const, top: 0, left: `${Math.min(80, (hover / 12) * 100)}%`, background: C.text, color: "#fff", borderRadius: 8, padding: "6px 10px", fontSize: 12, pointerEvents: "none" as const, whiteSpace: "nowrap" as const }}>
-            <div style={{ fontWeight: 800, textTransform: "capitalize" as const }}>{MONTHS[hover]}</div>
-            <div>{st.year} : {hover <= nowM ? fmtEUR(st.months.cur[hover]) : "—"}</div>
-            <div style={{ opacity: 0.75 }}>{st.year - 1} : {fmtEUR(st.months.prevFull[hover])}</div>
-          </div>
-        )}
-      </div>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(12, minmax(0, 1fr))", gap: 6, marginTop: 6 }}>
-        {MONTHS.map((m, i) => <div key={m} style={{ textAlign: "center" as const, fontSize: 10.5, color: i === nowM ? C.tealDark : C.muted, fontWeight: i === nowM ? 800 : 500 }}>{m}</div>)}
-      </div>
-    </div>
-  );
-}
 
 export default function Dashboard({ session, onClose, onOpenClient, onToast }: {
   session: odoo.OdooSession;
@@ -156,9 +119,9 @@ export default function Dashboard({ session, onClose, onOpenClient, onToast }: {
             <Kpi label="Clients commandeurs" value={<CountUp fromZero duration={900} value={st.kpi.clientsCur} format={n => String(Math.round(n))} />} sub={<Evol cur={st.kpi.clientsCur} prev={st.kpi.clientsPrev} />} />
           </div>
 
-          {/* CA par mois */}
+          {/* CA Equipes Terrain (remplace le graphique « CA par mois ») */}
           <div style={{ marginBottom: 14 }}>
-            <Card title="CA par mois"><MonthChart st={st} /></Card>
+            <Card title="CA Equipes Terrain"><CaEquipesTable session={session} /></Card>
           </div>
 
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(380px, 1fr))", gap: 14, marginBottom: 14, alignItems: "start" }}>
