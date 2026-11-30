@@ -229,13 +229,13 @@ export default function RdvPrepModal({ session, client, onClose: onCloseProp, on
                                 const off = tid ? pc.campaign.offers.find(o => o.templateIds?.includes(tid)) : null;
                                 save(pc, { templateId: tid, offerId: off?.id ?? null });
                               }}
-                              style={{ width: 150, flexShrink: 0, height: 32, borderRadius: 8, border: `1px solid ${tsel != null ? C.teal : C.border}`, background: tsel != null ? C.tealSoft : C.white, fontSize: 12.5, fontFamily: "inherit" }}>
+                              style={{ width: 150, flexShrink: 0, height: 32, borderRadius: 8, border: `1px solid ${C.border}`, background: C.white, fontSize: 12.5, fontFamily: "inherit" }}>
                               {pc0.variants.map(v => <option key={v.id} value={v.id}>{labels.get(v.id)}</option>)}
                             </select>
                           );
                         })() : (
                           <select value={pc.plan?.offerId || pc.campaign.offers.find(o => pc.chosen && o.templateIds?.includes(pc.chosen.id))?.id || ""} onChange={e => save(pc, { offerId: e.target.value ? Number(e.target.value) : null })}
-                            style={{ width: 150, flexShrink: 0, height: 32, borderRadius: 8, border: `1px solid ${pc.plan?.offerId ? C.teal : C.border}`, background: pc.plan?.offerId ? C.tealSoft : C.white, fontSize: 12.5, fontFamily: "inherit" }}>
+                            style={{ width: 150, flexShrink: 0, height: 32, borderRadius: 8, border: `1px solid ${C.border}`, background: C.white, fontSize: 12.5, fontFamily: "inherit" }}>
                             {pc.campaign.offers.map(o => <option key={o.id} value={o.id}>{o.variant}</option>)}
                           </select>
                         )}

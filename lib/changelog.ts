@@ -8,6 +8,7 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     date: "2026-11-30",
     items: [
+      "Préparation de RDV : les menus « Offre à proposer » restent en blanc (plus de fond vert quand une variante est choisie).",
       "Préparation de RDV : nouvelles colonnes « Proposition IA » (variante conseillée, calculée d'après les achats du client, en rouge gras — elle ne change pas quand on choisit une autre offre) et « Offre à proposer » (menu, prérempli avec la proposition IA ; plus de ligne vide « Offre à proposer… »), puis Note et N/A.",
       "Préparation de RDV et Mes MEA : « Offre prévue » devient « Offre à proposer ». Le menu affiche d'office la variante proposée (ex. « Standard ») ; il passe en vert quand une autre variante est choisie et enregistrée.",
       "Préparation de RDV : les variantes proposées (et la liste « Offre prévue ») sont uniquement les modèles de devis ACTIFS de la MEA — plus de doublons venant des modèles archivés. Deux variantes au même nom court gardent leur précision (« Groupement (Ambassadeurs Elsie) »). Sans achat N-1 et sans quantités dans le modèle, le palier est réparti à parts égales entre les produits (avant : 0 u.).",
