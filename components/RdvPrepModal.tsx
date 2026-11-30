@@ -173,6 +173,18 @@ export default function RdvPrepModal({ session, client, onClose: onCloseProp, on
           <SectionTitle>Offres {new Date().getFullYear()}</SectionTitle>
           {!data.tracking && <div style={{ fontSize: 11.5, color: C.orange, margin: "-4px 2px 8px" }}>Offre à proposer et notes gardées sur cet appareil (modèle Odoo « Suivi MEA » absent).</div>}
           {campaigns.length === 0 && <div style={{ color: C.muted, fontSize: 13, padding: 10 }}>Aucune MEA {new Date().getFullYear()}.</div>}
+          {campaigns.some(x => x.status === "todo") && (
+            // En-têtes des colonnes (alignées sur les lignes « À proposer »).
+            <div style={{ display: "flex", alignItems: "flex-end", gap: 10, padding: "0 14px 6px 18px", flexWrap: "wrap", fontSize: 10.5, fontWeight: 800, color: C.muted, textTransform: "uppercase", letterSpacing: 0.4 }}>
+              <span style={{ flex: "1 1 260px" }} />
+              <div style={{ display: "flex", gap: 6, flex: "1 1 460px" }}>
+                <span style={{ width: 130, flexShrink: 0 }}>Proposition IA</span>
+                <span style={{ width: 150, flexShrink: 0 }}>Offre à proposer</span>
+                <span style={{ flex: 1 }}>Note</span>
+                <span style={{ width: 46, flexShrink: 0, textAlign: "right" }}>N/A</span>
+              </div>
+            </div>
+          )}
           <div className="stagger" style={{ display: "flex", flexDirection: "column", gap: 10, marginBottom: 22 }}>
             {campaigns.map(pc0 => {
               const pc = viewOf(pc0);
@@ -198,7 +210,12 @@ export default function RdvPrepModal({ session, client, onClose: onCloseProp, on
                       <span style={{ marginLeft: "auto", color: C.muted, fontSize: 16, transform: isOpen ? "rotate(90deg)" : "none", transition: "transform 0.2s" }}>›</span>
                     </button>
                     {pc.status === "todo" && (
-                      <div style={{ display: "flex", gap: 6, flex: "1 1 320px" }}>
+                      <div style={{ display: "flex", gap: 6, flex: "1 1 460px", alignItems: "center" }}>
+                        {/* Proposition IA : variante conseillée, calculée d'après les achats ; ne suit pas le choix. */}
+                        <span title={pc0.chosen ? chosenLabel(pc.campaign.key, pc0.chosen.name, true) : ""}
+                          style={{ width: 130, flexShrink: 0, fontSize: 12.5, fontWeight: 800, color: C.red, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                          {pc0.chosen ? variantLabels(pc.campaign.key, pc0.variants).get(pc0.chosen.id) || chosenLabel(pc.campaign.key, pc0.chosen.name) : "—"}
+                        </span>
                         {pc0.variants.length ? (() => {
                           // Offre à proposer = une variante (modèle de devis) de la MEA.
                           const tsel = plannedTpl(pc0);
@@ -212,15 +229,13 @@ export default function RdvPrepModal({ session, client, onClose: onCloseProp, on
                                 const off = tid ? pc.campaign.offers.find(o => o.templateIds?.includes(tid)) : null;
                                 save(pc, { templateId: tid, offerId: off?.id ?? null });
                               }}
-                              style={{ width: 150, height: 32, borderRadius: 8, border: `1px solid ${tsel != null ? C.teal : C.border}`, background: tsel != null ? C.tealSoft : C.white, fontSize: 12.5, fontFamily: "inherit" }}>
-                              <option value="">Offre à proposer…</option>
+                              style={{ width: 150, flexShrink: 0, height: 32, borderRadius: 8, border: `1px solid ${tsel != null ? C.teal : C.border}`, background: tsel != null ? C.tealSoft : C.white, fontSize: 12.5, fontFamily: "inherit" }}>
                               {pc0.variants.map(v => <option key={v.id} value={v.id}>{labels.get(v.id)}</option>)}
                             </select>
                           );
                         })() : (
                           <select value={pc.plan?.offerId || pc.campaign.offers.find(o => pc.chosen && o.templateIds?.includes(pc.chosen.id))?.id || ""} onChange={e => save(pc, { offerId: e.target.value ? Number(e.target.value) : null })}
-                            style={{ width: 150, height: 32, borderRadius: 8, border: `1px solid ${pc.plan?.offerId ? C.teal : C.border}`, background: pc.plan?.offerId ? C.tealSoft : C.white, fontSize: 12.5, fontFamily: "inherit" }}>
-                            <option value="">Offre à proposer…</option>
+                            style={{ width: 150, flexShrink: 0, height: 32, borderRadius: 8, border: `1px solid ${pc.plan?.offerId ? C.teal : C.border}`, background: pc.plan?.offerId ? C.tealSoft : C.white, fontSize: 12.5, fontFamily: "inherit" }}>
                             {pc.campaign.offers.map(o => <option key={o.id} value={o.id}>{o.variant}</option>)}
                           </select>
                         )}
@@ -229,10 +244,9 @@ export default function RdvPrepModal({ session, client, onClose: onCloseProp, on
                           onKeyDown={e => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }}
                           style={{ flex: 1, minWidth: 0, height: 32, padding: "0 10px", borderRadius: 8, border: `1px solid ${C.border}`, background: C.bg, fontSize: 12.5, fontFamily: "inherit" }} />
                         <label title="Offre non proposée à ce client (N/A) : elle sort des offres à proposer"
-                          style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 12, fontWeight: 800, color: na ? C.textSec : C.muted, cursor: "pointer", flexShrink: 0 }}>
+                          style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", width: 46, fontSize: 12, fontWeight: 800, color: na ? C.textSec : C.muted, cursor: "pointer", flexShrink: 0 }}>
                           <input type="checkbox" checked={na} onChange={e => save(pc, { ineligible: e.target.checked })}
                             style={{ width: 18, height: 18, accentColor: C.textSec, cursor: "pointer" }} />
-                          N/A
                         </label>
                       </div>
                     )}
