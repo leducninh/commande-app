@@ -8,6 +8,8 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     date: "2026-11-30",
     items: [
+      "MEA : le nom de la MEA et ses variantes viennent maintenant des MODÈLES DE DEVIS (et non plus du nom de l'article 7…). Chaque modèle de devis est une variante : MEA Noël 2026 = 9 variantes (dont « Personnalisable », « … MARCEL & FILS », « … SO BIO » et « Exclusif Institut (Si commande inférieure à 24 us) », rattaché par son nom même sans article 7…), MEA Régénérants & Régénérants Intensifs 2027 = 5 variantes (dont « Marcel et Fils »). Les variantes réservées à l'autre type de client (Institut / Retail) restent masquées.",
+      "Préparation de RDV : « Offre prévue » propose les variantes (modèles de devis) de la MEA ; la variante choisie est gardée (« … MARCEL & FILS » et « Essentiel - Exclusif retail » ne sont plus confondues).",
       "MEA : le nom de la MEA garde tout ce qui précède le niveau (Standard, Essentiel, Premium, TG VIP, Référencement, Groupement, Exclusif…). « MEA Edition Limités 2026 - Mascara Longue Tenue Prune - Standard » s'affiche donc « MEA Edition Limités 2026 - Mascara Longue Tenue Prune » (une MEA par produit d'édition limitée), variante « Standard ». Si l'offre Odoo (x_offre_produit_id) ne porte pas le nom du produit, il est repris du modèle de devis lié. Les autres MEA ne changent pas (« MEA Noël 2026 », « MEA Cures 2026 »…). Préparation de RDV, Mes MEA, tableau de bord et Prise de commande.",
       "Préparation de RDV : la variante proposée est écrite sous le nom de la MEA (ex. « Proposition : Standard · 6 u. · … »).",
       "Connexion : l'URL Odoo proposée par défaut est maintenant https://wala-prod-test42-42770727.dev.odoo.com (celle enregistrée sur l'ancienne base test35 est remplacée automatiquement).",

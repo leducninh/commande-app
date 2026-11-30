@@ -15,7 +15,7 @@ import * as odoo from "@/lib/odoo";
 import { orderMeta } from "@/lib/orderOffers";
 import { NOT_SUPPLIER, mineDomain } from "@/lib/clients";
 
-export interface MeaOffer { id: number; name: string; variant: string }
+export interface MeaOffer { id: number; name: string; variant: string; templateIds?: number[] }
 export interface MeaCampaign {
   key: string; offers: MeaOffer[]; active: boolean;
   // Modèles de devis liés (contiennent un article 7… de la campagne), archivés
@@ -65,7 +65,7 @@ export function hasFamilleField(session: odoo.OdooSession): Promise<boolean> {
   return _famille;
 }
 export interface Taken { state: "pris" | "devis"; orders: string[]; offers: string[]; date: string }
-export interface Plan { id?: number; offerId: number | null; note: string; ineligible?: boolean }   // ineligible : client exclu du placement de cette MEA
+export interface Plan { id?: number; offerId: number | null; note: string; ineligible?: boolean; templateId?: number | null }   // templateId : variante (modèle de devis) prévue   // ineligible : client exclu du placement de cette MEA
 export interface TrackingModel {
   model: string; partner: string; campaign?: string; offer?: string; note?: string; user?: string; ineligible?: string; eligibleIsPositive?: boolean;
 }
@@ -150,19 +150,20 @@ export async function loadCampaigns(session: odoo.OdooSession): Promise<Campaign
   } catch (e) { if (odoo.isNetworkError(e)) throw e; }
   if (!sevens.length) return loadCampaignsByName(session);
 
-  // Lignes de modèles de devis portant ces articles → modèles liés (archivés compris).
+  // Lignes de modèles de devis portant ces articles → modèles liés.
   const sevenIds = sevens.map(p => p.id);
   const tLines: any[] = await odoo.searchRead(session, "sale.order.template.line",
     [["product_id", "in", sevenIds]], ["product_id", "sale_order_template_id"], 0).catch(e => { if (odoo.isNetworkError(e)) throw e; return []; });
-  const tplIds = Array.from(new Set(tLines.map(l => l.sale_order_template_id?.[0]).filter(Boolean))) as number[];
-  let tpls: any[] = [];
-  if (tplIds.length) {
-    const dom = [["id", "in", tplIds], ["active", "in", [true, false]]];
-    try { tpls = await odoo.searchRead(session, "sale.order.template", dom, ["id", "name", "active", TEMPLATE_START_FIELD], 0); }
-    catch (e) {
-      if (odoo.isNetworkError(e)) throw e;
-      tpls = await odoo.searchRead(session, "sale.order.template", dom, ["id", "name", "active"], 0);   // sans « Date début »
-    }
+  // TOUS les modèles de devis (archivés compris) : le NOM DE LA MEA et ses
+  // variantes viennent des modèles, pas du nom de l'article 7… ; un modèle sans
+  // article 7… (« MEA Noël 2026 - Exclusif Institut (Si commande inférieure à
+  // 24 us) ») rejoint la MEA de même nom.
+  const tdom = [["active", "in", [true, false]]];
+  let tpls: any[];
+  try { tpls = await odoo.searchRead(session, "sale.order.template", tdom, ["id", "name", "active", TEMPLATE_START_FIELD], 0); }
+  catch (e) {
+    if (odoo.isNetworkError(e)) throw e;
+    tpls = await odoo.searchRead(session, "sale.order.template", tdom, ["id", "name", "active"], 0);   // sans « Date début »
   }
   // Les modèles d'implantation ne définissent pas une MEA.
   const tplById = new Map<number, any>(tpls.filter(x => !/implantation/i.test(String(x.name || ""))).map(x => [x.id, x]));
@@ -173,7 +174,7 @@ export async function loadCampaigns(session: odoo.OdooSession): Promise<Campaign
     tplsOfProduct.set(pid, [...(tplsOfProduct.get(pid) || []), tid]);
   }
 
-  // Offres (variantes) → campagnes.
+  // Offres (articles 7…) → modèles liés.
   const offerName = new Map<number, string>();
   const tplsOfOffer = new Map<number, Set<number>>();
   for (const p of sevens) {
@@ -184,35 +185,61 @@ export async function loadCampaigns(session: odoo.OdooSession): Promise<Campaign
     tplsOfOffer.set(oid, s);
   }
   const fold = (x: string) => x.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
-  const byKey = new Map<string, MeaCampaign>();
+  const tplKey = (t: any) => campaignOf(String(t.name || "")).key;
+  const byKey = new Map<string, MeaCampaign>();   // clé repliée → campagne
+  const get = (key: string) => {
+    const k = fold(key);
+    if (!byKey.has(k)) byKey.set(k, { key, offers: [], active: false, templateIds: [], templateStarts: [] });
+    return byKey.get(k)!;
+  };
+  const addTpl = (c: MeaCampaign, t: any) => {
+    if (c.templateIds!.includes(t.id)) return;
+    c.templateIds!.push(t.id);
+    if (t.active) c.active = true;
+    if (t[TEMPLATE_START_FIELD]) c.templateStarts!.push(String(t[TEMPLATE_START_FIELD]).slice(0, 10));
+  };
+
+  // 1) Campagnes = noms des modèles de devis liés à un article 7….
   const offerIds = Array.from(offerName.keys()).sort((a, b) => b - a);   // plus récentes d'abord
+  const offerCampaign = new Map<number, string>();
   for (const oid of offerIds) {
     const name = offerName.get(oid)!;
-    const split = campaignOf(name), variant = split.variant;
-    let key = split.key;
-    if (!fold(key)) continue;
-    // Nom plus précis donné par les modèles de devis liés : offre « MEA Edition
-    // Limités 2026 - Standard », modèle « MEA Edition Limités 2026 - Mascara Longue
-    // Tenue Prune - Standard » → MEA « MEA Edition Limités 2026 - Mascara Longue Tenue Prune ».
-    const tKeys = Array.from(new Set(Array.from(tplsOfOffer.get(oid) || []).map(tid => tplById.get(tid)).filter(Boolean)
-      .map(t => campaignOf(String(t.name || "")).key)));
-    if (tKeys.length === 1 && fold(tKeys[0]).startsWith(fold(key)) && fold(tKeys[0]) !== fold(key)) key = tKeys[0];
-    const c = byKey.get(key) || { key, offers: [], active: false, templateIds: [], templateStarts: [] };
-    c.offers.push({ id: oid, name, variant });
-    for (const tid of Array.from(tplsOfOffer.get(oid) || [])) {
-      if (c.templateIds!.includes(tid)) continue;
-      const tpl = tplById.get(tid);
-      c.templateIds!.push(tid);
-      if (tpl?.active) c.active = true;
-      if (tpl?.[TEMPLATE_START_FIELD]) c.templateStarts!.push(String(tpl[TEMPLATE_START_FIELD]).slice(0, 10));
+    const linked = Array.from(tplsOfOffer.get(oid) || []).map(tid => tplById.get(tid)).filter(Boolean);
+    if (!linked.length) {
+      // Offre sans modèle de devis : nom de l'offre.
+      const { key, variant } = campaignOf(name);
+      if (!fold(key)) continue;
+      const c = get(key);
+      c.offers.push({ id: oid, name, variant, templateIds: [] });
+      if (!offerCampaign.has(oid)) offerCampaign.set(oid, c.key);
+      continue;
     }
-    byKey.set(key, c);
+    // Une offre peut servir à plusieurs modèles (« Essentiel - Exclusif retail »,
+    // « … MARCEL & FILS », « … SO BIO ») : elle est rangée sous chaque MEA concernée.
+    const groups = new Map<string, any[]>();
+    for (const t of linked) { const k = tplKey(t); groups.set(k, [...(groups.get(k) || []), t]); }
+    const ranked = Array.from(groups.entries()).sort((x, y) => y[1].length - x[1].length);
+    for (const [key, ts] of ranked) {
+      if (!fold(key)) continue;
+      const c = get(key);
+      ts.forEach(t => addTpl(c, t));
+      const variant = (ts.length === 1 ? campaignOf(String(ts[0].name || "")).variant : campaignOf(name).variant).replace(/\s*\([^)]*\)\s*$/, "") || name;
+      if (!c.offers.some(o => o.id === oid)) c.offers.push({ id: oid, name, variant, templateIds: ts.map(t => t.id) });
+      if (!offerCampaign.has(oid)) offerCampaign.set(oid, c.key);
+    }
   }
+  // 2) Modèles sans article 7… : rattachés à la MEA de même nom.
+  for (const t of Array.from(tplById.values())) {
+    const c = byKey.get(fold(tplKey(t)));
+    if (c) addTpl(c, t);
+  }
+
   const all = Array.from(byKey.values());
-  all.forEach(c => { c.exclusive = campaignExclusive(c.key, c.offers.map(o => o.name)); });
+  all.forEach(c => {
+    const names = c.templateIds!.length ? c.templateIds!.map(id => String(tplById.get(id)?.name || "")) : c.offers.map(o => o.name);
+    c.exclusive = campaignExclusive(c.key, names);
+  });
   const campaigns = [...all.filter(c => c.active), ...all.filter(c => !c.active)];
-  const offerCampaign = new Map<number, string>();
-  campaigns.forEach(c => c.offers.forEach(o => offerCampaign.set(o.id, c.key)));
   const offerRows = offerIds.map(id => ({ id, display_name: offerName.get(id) }));
   return { campaigns, offersField, offerRows, offerCampaign };
 }
@@ -365,6 +392,13 @@ export async function savePlan(session: odoo.OdooSession, t: TrackingModel, camp
 const LS_PLANS = "mea_plans_local";
 export function localPlans(): Record<string, Plan> { try { return JSON.parse(localStorage.getItem(LS_PLANS) || "{}"); } catch { return {}; } }
 export function saveLocalPlan(k: string, p: Plan) { try { localStorage.setItem(LS_PLANS, JSON.stringify({ ...localPlans(), [k]: p })); } catch {} }
+// Variante prévue (modèle de devis) : le modèle Studio ne garde que l'offre ; le
+// modèle de devis précis (« … MARCEL & FILS ») est gardé sur l'appareil.
+const LS_PLAN_TPL = "mea_plan_template";
+const localPlanTemplates = (): Record<string, number> => { try { return JSON.parse(localStorage.getItem(LS_PLAN_TPL) || "{}"); } catch { return {}; } };
+export function saveLocalPlanTemplate(k: string, tid: number | null | undefined) {
+  try { const m = localPlanTemplates(); if (tid) m[k] = tid; else delete m[k]; localStorage.setItem(LS_PLAN_TPL, JSON.stringify(m)); } catch {}
+}
 
 // Prévisions d'UN client (toutes campagnes) : modèle Studio, sinon appareil.
 export async function clientPlans(session: odoo.OdooSession, clientId: number): Promise<{ tracking: TrackingModel | null; plans: Map<string, Plan> }> {
@@ -379,6 +413,11 @@ export async function clientPlans(session: odoo.OdooSession, clientId: number): 
     });
   } else {
     for (const [k, v] of Object.entries(localPlans())) if (k.endsWith(`|${clientId}`)) plans.set(k, v);
+  }
+  for (const [k, tid] of Object.entries(localPlanTemplates())) {
+    if (!k.endsWith(`|${clientId}`)) continue;
+    const pl = plans.get(k);
+    if (pl && pl.templateId == null) plans.set(k, { ...pl, templateId: tid });
   }
   return { tracking, plans };
 }

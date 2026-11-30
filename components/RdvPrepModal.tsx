@@ -7,7 +7,7 @@ import HomeButton from "@/components/HomeButton";
 import { useEffect, useMemo, useState } from "react";
 import * as odoo from "@/lib/odoo";
 import { loadRdvPrep, type RdvPrep, type PrepCampaign } from "@/lib/rdvPrep";
-import { savePlan, saveLocalPlan, planKey, type Plan } from "@/lib/meaTracking";
+import { savePlan, saveLocalPlan, saveLocalPlanTemplate, planKey, type Plan } from "@/lib/meaTracking";
 import { buildBdc, downloadBlob, loadBdcImages } from "@/lib/bdcExcel";
 import { saleStep } from "@/lib/productFields";
 import { useExit, TubeLoader, Sk, CountUp } from "@/components/motion";
@@ -75,7 +75,8 @@ export default function RdvPrepModal({ session, client, onClose: onCloseProp, on
   // prévue » (même nom que le modèle), sinon la variante conseillée.
   const fold = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
   const viewOf = (pc: PrepCampaign): PrepCampaign => {
-    let id = variantSel[pc.campaign.key];
+    let id: number | undefined = variantSel[pc.campaign.key];
+    if (id == null) { const t = plannedTpl(pc); if (t != null) id = t; }
     if (id == null && pc.plan?.offerId) {
       const off = pc.campaign.offers.find(o => o.id === pc.plan!.offerId);
       const m = off && pc.variants.find(v => fold(v.name) === fold(off.name))
@@ -84,6 +85,15 @@ export default function RdvPrepModal({ session, client, onClose: onCloseProp, on
     }
     const opt = id != null ? pc.options[id] : null;
     return opt ? { ...pc, chosen: opt.chosen, reason: opt.reason, products: opt.products, free: opt.free } : pc;
+  };
+  // Variante (modèle de devis) de l'« Offre prévue » : choisie dans la liste, sinon
+  // déduite de l'offre enregistrée (son modèle de devis).
+  const plannedTpl = (pc: PrepCampaign): number | null => {
+    const tid = pc.plan?.templateId;
+    if (tid && pc.variants.some(v => v.id === tid)) return tid;
+    const off = pc.plan?.offerId ? pc.campaign.offers.find(o => o.id === pc.plan!.offerId) : null;
+    const t = off?.templateIds?.find(x => pc.variants.some(v => v.id === x));
+    return t ?? null;
   };
   const pickVariant = (pc: PrepCampaign, id: number) => {
     setVariantSel(v => ({ ...v, [pc.campaign.key]: id }));
@@ -98,12 +108,13 @@ export default function RdvPrepModal({ session, client, onClose: onCloseProp, on
     if (!data) return;
     const cur = pc.plan || { offerId: null, note: "" };
     const next: Plan = { ...cur, ...patch };
-    if (next.offerId === cur.offerId && next.note === cur.note && !!next.ineligible === !!cur.ineligible) return;
+    if (next.offerId === cur.offerId && next.note === cur.note && !!next.ineligible === !!cur.ineligible && (next.templateId || null) === (cur.templateId || null)) return;
     try {
       if (data.tracking) next.id = await savePlan(session, data.tracking, pc.campaign.key, client.id, next);
       else saveLocalPlan(planKey(pc.campaign.key, client.id), next);
+      if (patch.templateId !== undefined) saveLocalPlanTemplate(planKey(pc.campaign.key, client.id), next.templateId);
       setData(d => d && { ...d, campaigns: d.campaigns.map(x => x.campaign.key === pc.campaign.key ? { ...x, plan: next } : x) });
-      if (patch.offerId !== undefined) setVariantSel(v => { const n = { ...v }; delete n[pc.campaign.key]; return n; });
+      if (patch.offerId !== undefined || patch.templateId !== undefined) setVariantSel(v => { const n = { ...v }; delete n[pc.campaign.key]; return n; });
     } catch (e: any) { onToast(odoo.isNetworkError(e) ? "Hors ligne : non enregistré" : `Enregistrement refusé : ${e?.message || e}`, "error"); }
   };
 
@@ -181,11 +192,28 @@ export default function RdvPrepModal({ session, client, onClose: onCloseProp, on
                     </button>
                     {pc.status === "todo" && (
                       <div style={{ display: "flex", gap: 6, flex: "1 1 320px" }}>
-                        <select value={pc.plan?.offerId || ""} onChange={e => save(pc, { offerId: e.target.value ? Number(e.target.value) : null })}
-                          style={{ width: 150, height: 32, borderRadius: 8, border: `1px solid ${pc.plan?.offerId ? C.teal : C.border}`, background: pc.plan?.offerId ? C.tealSoft : C.white, fontSize: 12.5, fontFamily: "inherit" }}>
-                          <option value="">Offre prévue…</option>
-                          {pc.campaign.offers.map(o => <option key={o.id} value={o.id}>{o.variant}</option>)}
-                        </select>
+                        {pc0.variants.length ? (() => {
+                          // Offre prévue = une variante (modèle de devis) de la MEA.
+                          const tsel = plannedTpl(pc0);
+                          return (
+                            <select value={tsel ?? ""} title={tsel != null ? chosenLabel(pc.campaign.key, pc0.variants.find(v => v.id === tsel)?.name || "") : ""}
+                              onChange={e => {
+                                const tid = e.target.value ? Number(e.target.value) : null;
+                                const off = tid ? pc.campaign.offers.find(o => o.templateIds?.includes(tid)) : null;
+                                save(pc, { templateId: tid, offerId: off?.id ?? null });
+                              }}
+                              style={{ width: 150, height: 32, borderRadius: 8, border: `1px solid ${tsel != null ? C.teal : C.border}`, background: tsel != null ? C.tealSoft : C.white, fontSize: 12.5, fontFamily: "inherit" }}>
+                              <option value="">Offre prévue…</option>
+                              {pc0.variants.map(v => <option key={v.id} value={v.id}>{chosenLabel(pc.campaign.key, v.name)}</option>)}
+                            </select>
+                          );
+                        })() : (
+                          <select value={pc.plan?.offerId || ""} onChange={e => save(pc, { offerId: e.target.value ? Number(e.target.value) : null })}
+                            style={{ width: 150, height: 32, borderRadius: 8, border: `1px solid ${pc.plan?.offerId ? C.teal : C.border}`, background: pc.plan?.offerId ? C.tealSoft : C.white, fontSize: 12.5, fontFamily: "inherit" }}>
+                            <option value="">Offre prévue…</option>
+                            {pc.campaign.offers.map(o => <option key={o.id} value={o.id}>{o.variant}</option>)}
+                          </select>
+                        )}
                         <input key={pc.plan?.note || ""} defaultValue={pc.plan?.note || ""} placeholder="Note pour le RDV…"
                           onBlur={e => save(pc, { note: e.target.value.trim() })}
                           onKeyDown={e => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }}
