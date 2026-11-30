@@ -28,6 +28,14 @@ const STATUS = {
   na: { label: "N/A", color: "#94a3b8", bg: "#f1f5f9" },
 };
 
+// Nom de la variante proposée, sans le nom de la MEA ni le palier entre parenthèses :
+// « MEA Edition Limités 2026 - Mascara Longue Tenue Prune - Standard » → « Mascara Longue Tenue Prune - Standard ».
+function chosenLabel(key: string, name: string): string {
+  let n = String(name || "").trim();
+  if (n.toLowerCase().startsWith(key.toLowerCase() + " - ")) n = n.slice(key.length + 3);
+  return n.replace(/\s*\([^)]*\)\s*$/, "").trim() || n;
+}
+
 export default function RdvPrepModal({ session, client, onClose: onCloseProp, onToast, onCreateQuote }: {
   session: odoo.OdooSession; client: any; onClose: () => void;
   onCreateQuote?: (templateId: number, qtys: Record<number, number>) => void;   // proposition → panier
@@ -166,7 +174,7 @@ export default function RdvPrepModal({ session, client, onClose: onCloseProp, on
                       <span style={{ minWidth: 0 }}>
                         <span style={{ display: "block", fontSize: 14, fontWeight: 800, color: C.text }}>{pc.campaign.key}</span>
                         <span style={{ display: "block", fontSize: 11.5, color: C.muted }}>
-                          {pc.status !== "todo" ? `${pc.orders.join(", ")} · ${pc.variantsTaken.join(", ")}` : na ? "Offre non proposée à ce client" : pc.chosen ? `Proposition : ${units} u. · ${eur2(total)} HT remisé` : `${pc.products.length} produits`}
+                          {pc.status !== "todo" ? `${pc.orders.join(", ")} · ${pc.variantsTaken.join(", ")}` : na ? "Offre non proposée à ce client" : pc.chosen ? `Proposition : ${chosenLabel(pc.campaign.key, pc.chosen.name)} · ${units} u. · ${eur2(total)} HT remisé` : `${pc.products.length} produits`}
                         </span>
                       </span>
                       <span style={{ marginLeft: "auto", color: C.muted, fontSize: 16, transform: isOpen ? "rotate(90deg)" : "none", transition: "transform 0.2s" }}>›</span>

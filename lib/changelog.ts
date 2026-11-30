@@ -8,6 +8,7 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     date: "2026-11-30",
     items: [
+      "Préparation de RDV : la variante proposée est écrite sous le nom de la MEA (ex. « Proposition : Mascara Longue Tenue Prune - Standard · 6 u. · … »).",
       "Connexion : l'URL Odoo proposée par défaut est maintenant https://wala-prod-test42-42770727.dev.odoo.com (celle enregistrée sur l'ancienne base test35 est remplacée automatiquement).",
     ],
   },
