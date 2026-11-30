@@ -302,7 +302,7 @@ export default function MeaDashboard({ session, onClose, onOpenClient, onToast }
 
           {data && !data.tracking && (
             <div style={{ marginTop: 12, padding: "8px 12px", borderRadius: 10, background: C.orangeSoft, color: C.orange, fontSize: 12, fontWeight: 600 }}>
-              Offre prévue et notes enregistrées sur cet appareil seulement : le modèle Studio « Suivi MEA » n'existe pas encore dans Odoo.
+              Offre à proposer et notes enregistrées sur cet appareil seulement : le modèle Studio « Suivi MEA » n'existe pas encore dans Odoo.
             </div>
           )}
           {err && <div style={{ marginTop: 8, fontSize: 12, color: C.red, fontWeight: 600 }}>{err}</div>}
@@ -330,7 +330,7 @@ export default function MeaDashboard({ session, onClose, onOpenClient, onToast }
                   <option value="ca_asc">CA N-1 ↑</option>
                   <option value="name">Nom A→Z</option>
                 </select>
-              </span><span>Prochain RDV</span><span>{filter === "todo" || filter === "ne" ? "Offre prévue" : "Offre"}</span><span>Note</span><span title="Client qui ne peut pas recevoir cette MEA : retiré du calcul de placement">N/A</span>
+              </span><span>Prochain RDV</span><span>{filter === "todo" || filter === "ne" ? "Offre à proposer" : "Offre"}</span><span>Note</span><span title="Client qui ne peut pas recevoir cette MEA : retiré du calcul de placement">N/A</span>
             </div>
             <div style={{ background: C.white, borderRadius: 14, border: `1px solid ${C.border}`, overflow: "hidden" }}>
               {rows.length === 0 && <div style={{ textAlign: "center" as const, color: C.muted, fontSize: 13, padding: 30 }}>

@@ -171,7 +171,7 @@ export default function RdvPrepModal({ session, client, onClose: onCloseProp, on
 
           {/* Offres de l'année en cours */}
           <SectionTitle>Offres {new Date().getFullYear()}</SectionTitle>
-          {!data.tracking && <div style={{ fontSize: 11.5, color: C.orange, margin: "-4px 2px 8px" }}>Offre prévue et notes gardées sur cet appareil (modèle Odoo « Suivi MEA » absent).</div>}
+          {!data.tracking && <div style={{ fontSize: 11.5, color: C.orange, margin: "-4px 2px 8px" }}>Offre à proposer et notes gardées sur cet appareil (modèle Odoo « Suivi MEA » absent).</div>}
           {campaigns.length === 0 && <div style={{ color: C.muted, fontSize: 13, padding: 10 }}>Aucune MEA {new Date().getFullYear()}.</div>}
           <div className="stagger" style={{ display: "flex", flexDirection: "column", gap: 10, marginBottom: 22 }}>
             {campaigns.map(pc0 => {
@@ -200,25 +200,27 @@ export default function RdvPrepModal({ session, client, onClose: onCloseProp, on
                     {pc.status === "todo" && (
                       <div style={{ display: "flex", gap: 6, flex: "1 1 320px" }}>
                         {pc0.variants.length ? (() => {
-                          // Offre prévue = une variante (modèle de devis) de la MEA.
+                          // Offre à proposer = une variante (modèle de devis) de la MEA.
                           const tsel = plannedTpl(pc0);
                           const labels = variantLabels(pc.campaign.key, pc0.variants);
+                          // Sans choix enregistré : la variante proposée (conseillée ou cliquée) est affichée.
+                          const shown = tsel ?? pc.chosen?.id ?? null;
                           return (
-                            <select value={tsel ?? ""} title={tsel != null ? chosenLabel(pc.campaign.key, pc0.variants.find(v => v.id === tsel)?.name || "", true) : ""}
+                            <select value={shown ?? ""} title={shown != null ? chosenLabel(pc.campaign.key, pc0.variants.find(v => v.id === shown)?.name || "", true) : ""}
                               onChange={e => {
                                 const tid = e.target.value ? Number(e.target.value) : null;
                                 const off = tid ? pc.campaign.offers.find(o => o.templateIds?.includes(tid)) : null;
                                 save(pc, { templateId: tid, offerId: off?.id ?? null });
                               }}
                               style={{ width: 150, height: 32, borderRadius: 8, border: `1px solid ${tsel != null ? C.teal : C.border}`, background: tsel != null ? C.tealSoft : C.white, fontSize: 12.5, fontFamily: "inherit" }}>
-                              <option value="">Offre prévue…</option>
+                              <option value="">Offre à proposer…</option>
                               {pc0.variants.map(v => <option key={v.id} value={v.id}>{labels.get(v.id)}</option>)}
                             </select>
                           );
                         })() : (
-                          <select value={pc.plan?.offerId || ""} onChange={e => save(pc, { offerId: e.target.value ? Number(e.target.value) : null })}
+                          <select value={pc.plan?.offerId || pc.campaign.offers.find(o => pc.chosen && o.templateIds?.includes(pc.chosen.id))?.id || ""} onChange={e => save(pc, { offerId: e.target.value ? Number(e.target.value) : null })}
                             style={{ width: 150, height: 32, borderRadius: 8, border: `1px solid ${pc.plan?.offerId ? C.teal : C.border}`, background: pc.plan?.offerId ? C.tealSoft : C.white, fontSize: 12.5, fontFamily: "inherit" }}>
-                            <option value="">Offre prévue…</option>
+                            <option value="">Offre à proposer…</option>
                             {pc.campaign.offers.map(o => <option key={o.id} value={o.id}>{o.variant}</option>)}
                           </select>
                         )}
