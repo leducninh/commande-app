@@ -8,6 +8,7 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     date: "2026-11-30",
     items: [
+      "Tableau de bord, « CA Equipes Terrain » : nouvelle présentation — période en pastilles avec barre du temps passé, R/O en pastilles vertes / orange, objectif dépassé en vert (« +… € »), lignes d'équipe et total distinguées, colonne des vendeurs fixe au défilement.",
       "Tableau de bord, « CA Equipes Terrain » : contenu lu dans l'instantané du tableau de bord Odoo (avant : fichier initial vide → « équipes introuvables ») ; vendeurs repérés par leur identifiant Odoo comme dans la feuille REPORTING.",
       "Devis d'implantation : la remise portée par les lignes du modèle de devis (Odoo) est reprise comme remise du devis et appliquée à TOUTES ses lignes (remise finale, comme la remise saisie). Elle reste modifiable dans le champ « Remise ». Lignes à remises différentes : celle du plus grand nombre de lignes.",
       "Connexion : l'URL Odoo proposée par défaut est maintenant https://wala-prod-main-6102180.dev.odoo.com (celle enregistrée sur les anciennes bases test35 / test42 est remplacée automatiquement).",
