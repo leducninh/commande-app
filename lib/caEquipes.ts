@@ -101,8 +101,10 @@ function pivotDefs(snapshot: any): Map<string, PivotDef> {
     let domain = p.domain;
     let domainOk = true;
     if (typeof domain === "string") {
-      try { domain = JSON.parse(domain.replace(/'/g, '"').replace(/\(/g, "[").replace(/\)/g, "]").replace(/\bTrue\b/g, "true").replace(/\bFalse\b/g, "false").replace(/\bNone\b/g, "null")); }
-      catch { domain = []; domainOk = false; }
+      const raw = domain;
+      try { domain = JSON.parse(raw); }
+      catch { try { domain = JSON.parse(raw.replace(/'/g, '"').replace(/\(/g, "[").replace(/\)/g, "]").replace(/\bTrue\b/g, "true").replace(/\bFalse\b/g, "false").replace(/\bNone\b/g, "null")); }
+      catch { domain = []; domainOk = false; } }
     }
     const m0 = (p.measures || [])[0];
     const measure = typeof m0 === "string" ? m0 : m0?.fieldName || m0?.field || m0?.name || "";
@@ -140,21 +142,26 @@ function bound(src: Source, d: Date) {
   const local = new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
   return local.toISOString().slice(0, 19).replace("T", " ");
 }
-async function sumByUser(session: odoo.OdooSession, src: Source | null, from: Date, to: Date): Promise<Map<string, number>> {
+// Clés d'un vendeur : « #id » (lignes REPORTING en =PIVOT.HEADER(…, id)) et nom replié.
+async function sumByUser(session: odoo.OdooSession, src: Source | null, from: Date, to: Date, names: Map<number, string>): Promise<Map<string, number>> {
   const out = new Map<string, number>();
   if (!src) return out;
   const domain = [...src.def.domain, [src.dateField, ">=", bound(src, from)], [src.dateField, "<", bound(src, to)]];
   const kw = { context: src.def.context };
-  let rows: any[];
+  const add = (u: any, v: number) => {
+    const keys = Array.isArray(u) ? [`#${u[0]}`, fold(String(u[1] || ""))] : [fold("Aucun")];
+    if (Array.isArray(u) && u[1]) names.set(Number(u[0]), String(u[1]));
+    for (const k of keys) out.set(k, (out.get(k) || 0) + v);
+  };
   try {
-    rows = await odoo.callMethod(session, src.def.model, "formatted_read_group", [domain, [src.userField], [`${src.def.measure}:sum`]], kw);
-    for (const r of rows) { const u = r[src.userField]; out.set(fold(Array.isArray(u) ? u[1] : "Aucun"), (out.get(fold(Array.isArray(u) ? u[1] : "Aucun")) || 0) + (Number(r[`${src.def.measure}:sum`]) || 0)); }
+    const rows: any[] = await odoo.callMethod(session, src.def.model, "formatted_read_group", [domain, [src.userField], [`${src.def.measure}:sum`]], kw);
+    for (const r of rows) add(r[src.userField], Number(r[`${src.def.measure}:sum`]) || 0);
     return out;
   } catch (e) {
     if (odoo.isNetworkError(e)) throw e;
   }
-  rows = await odoo.callMethod(session, src.def.model, "read_group", [domain, [src.def.measure], [src.userField]], { ...kw, lazy: false });
-  for (const r of rows) { const u = r[src.userField]; const k = fold(Array.isArray(u) ? u[1] : "Aucun"); out.set(k, (out.get(k) || 0) + (Number(r[src.def.measure]) || 0)); }
+  const rows: any[] = await odoo.callMethod(session, src.def.model, "read_group", [domain, [src.def.measure], [src.userField]], { ...kw, lazy: false });
+  for (const r of rows) add(r[src.userField], Number(r[src.def.measure]) || 0);
   return out;
 }
 
@@ -176,22 +183,23 @@ export async function loadCaEquipes(session: odoo.OdooSession, now = new Date())
   const dash: any[] = await odoo.searchRead(session, "spreadsheet.dashboard", [["name", "ilike", DASHBOARD_NAME]], ["id", "name"], 5);
   if (!dash.length) throw new Error(`Tableau de bord Odoo « ${DASHBOARD_NAME} » introuvable (ou pas d'accès).`);
   const d0 = dash.find(d => fold(d.name) === fold(DASHBOARD_NAME)) || dash[0];
-  let snapshot: any = null, revisions: any[] = [];
-  try {
-    const r: any = await odoo.callMethod(session, "spreadsheet.dashboard", "get_readonly_dashboard", [[d0.id]]);
-    snapshot = typeof r?.snapshot === "string" ? JSON.parse(r.snapshot) : r?.snapshot || r?.data || null;
-    revisions = r?.revisions || [];
-  } catch (e) { if (odoo.isNetworkError(e)) throw e; }
-  if (!snapshot) {
-    const [row] = await odoo.searchRead(session, "spreadsheet.dashboard", [["id", "=", d0.id]], ["spreadsheet_data"], 1);
-    snapshot = row?.spreadsheet_data ? JSON.parse(row.spreadsheet_data) : null;
-  }
+  // Contenu : instantané du tableau de bord (spreadsheet_snapshot, JSON en base64),
+  // à défaut le fichier initial (spreadsheet_data). Les révisions (modifications
+  // non encore intégrées à l'instantané) ne sont lisibles que par l'administrateur.
+  const revisions: any[] = [];
+  const warnings: string[] = [];
+  let snapshot: any = null;
+  const [row] = await odoo.searchRead(session, "spreadsheet.dashboard", [["id", "=", d0.id]], ["spreadsheet_snapshot", "current_revision_uuid", "spreadsheet_data"], 1);
+  const b64json = (b: string) => { const bin = atob(b); return JSON.parse(new TextDecoder().decode(Uint8Array.from(bin, c => c.charCodeAt(0)))); };
+  try { if (row?.spreadsheet_snapshot) snapshot = b64json(row.spreadsheet_snapshot); } catch { snapshot = null; }
+  if (!snapshot && row?.spreadsheet_data) { try { snapshot = JSON.parse(row.spreadsheet_data); } catch { snapshot = null; } }
   if (!snapshot) throw new Error(`Contenu du tableau de bord « ${DASHBOARD_NAME} » illisible.`);
+  if (row?.current_revision_uuid && snapshot.revisionId && snapshot.revisionId !== row.current_revision_uuid)
+    warnings.push("Des modifications récentes du tableau de bord Odoo ne sont pas encore prises en compte (ouvrir puis fermer le tableau de bord dans Odoo).");
 
   const sheets = readSheets(snapshot, revisions);
   const dayFirst = !/^m/i.test(String(snapshot?.settings?.locale?.dateFormat || "dd/mm/yyyy"));
   const defs = pivotDefs(snapshot);
-  const warnings: string[] = [];
 
   const today = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
   const tomorrow = new Date(today.getTime() + 86400000);
@@ -208,13 +216,14 @@ export async function loadCaEquipes(session: odoo.OdooSession, now = new Date())
     return src;
   };
   const [sCdeJour, sCa, sPending, sIndirect] = await Promise.all([srcOf("Cde du jour"), srcOf("CA 2026 jour par vendeur"), srcOf("Cdes en cours"), srcOf("CA INDIRECT")]);
+  const names = new Map<number, string>();   // id vendeur → nom
   const [todayOrders, todayShipped, month, pending, ytdDirect, ytdIndirect] = await Promise.all([
-    sumByUser(session, sCdeJour, today, tomorrow),
-    sumByUser(session, sCa, today, tomorrow),
-    sumByUser(session, sCa, monthStart, nextMonth),
-    sumByUser(session, sPending, monthStart, nextMonth),
-    sumByUser(session, sCa, yearStart, monthStart),
-    sumByUser(session, sIndirect, yearStart, monthStart),
+    sumByUser(session, sCdeJour, today, tomorrow, names),
+    sumByUser(session, sCa, today, tomorrow, names),
+    sumByUser(session, sCa, monthStart, nextMonth, names),
+    sumByUser(session, sPending, monthStart, nextMonth, names),
+    sumByUser(session, sCa, yearStart, monthStart, names),
+    sumByUser(session, sIndirect, yearStart, monthStart, names),
   ]);
 
   // Budgets.
@@ -241,33 +250,53 @@ export async function loadCaEquipes(session: odoo.OdooSession, now = new Date())
   // Colonne C (celle des formules NETWORKDAYS / WORKDAY de la feuille).
   if (shJ) rowsOf(shJ).forEach((r, row) => { if (row === 0) return; const d = parseDate(r.get(2), dayFirst); if (d) holidays.add(isoDay(d)); });
 
-  // Équipes : colonne A de REPORTING (« EQUIPE … » puis ses vendeurs ; un vendeur seul = son propre groupe).
+  // Équipes : colonne A de REPORTING (« EQUIPE … » puis ses vendeurs ; un vendeur seul
+  // = son propre groupe). Un vendeur y est soit un nom, soit =PIVOT.HEADER(n,"invoice_user_id",<id>).
   const rep = sheetByName(sheets, "REPORTING");
-  const groups: CaGroup[] = [];
-  const mkRow = (name: string): CaRow => {
-    const k = fold(name);
-    return {
-      name, todayOrders: todayOrders.get(k) || 0, todayShipped: todayShipped.get(k) || 0,
-      month: month.get(k) || 0, monthBudget: budDirect.get(k) || 0, pending: pending.get(k) || 0,
-      ytd: (ytdDirect.get(k) || 0) + (ytdIndirect.get(k) || 0), ytdBudget: budYtd.get(k) || 0,
-    };
+  type Member = { id?: number; name: string };
+  const memberOf = (a: string): Member | null => {
+    const m = /^=\s*(?:ODOO\.)?PIVOT\.HEADER\(\s*"?[\w.]+"?\s*,\s*"[\w.]+"\s*,\s*"?(\d+)"?\s*\)\s*$/i.exec(a);
+    if (m) return { id: Number(m[1]), name: "" };
+    return a.startsWith("=") ? null : { name: a };
   };
+  type GroupDraft = { name: string; members: Member[]; single: boolean };
+  const drafts: GroupDraft[] = [];
   if (rep) {
     const rows = rowsOf(rep);
     const maxRow = Math.max(0, ...Array.from(rows.keys()));
-    let cur: CaGroup | null = null;
+    let cur: GroupDraft | null = null;
     for (let r = 0; r <= maxRow; r++) {
       const a = (cell(rep, 0, r) || "").trim();
-      if (!a || a.startsWith("=")) { cur = null; continue; }
+      if (!a) { cur = null; continue; }
       if (/total/i.test(a) || /^(aujourd|mois|cumul|date|cdes?|r[ée]alis|budget|ecart)/i.test(a)) continue;
-      if (/^[ée]quipe\b/i.test(a)) { cur = { name: a, rows: [], total: mkRow(a), single: false }; groups.push(cur); continue; }
+      if (/^[ée]quipe\b/i.test(a)) { cur = { name: a, members: [], single: false }; drafts.push(cur); continue; }
+      const mem = memberOf(a); if (!mem) { cur = null; continue; }
       // Ligne vendeur : doit porter des chiffres (formules) à droite.
-      const hasData = Array.from((rows.get(r) || new Map()).keys()).some(c => c > 0);
-      if (!hasData) continue;
-      if (cur) cur.rows.push(mkRow(a));
-      else groups.push({ name: a, rows: [mkRow(a)], total: mkRow(a), single: true });
+      if (!Array.from((rows.get(r) || new Map()).keys()).some(c => c > 0)) continue;
+      if (cur) cur.members.push(mem); else drafts.push({ name: "", members: [mem], single: true });
     }
   }
+  // Noms des vendeurs repérés par leur id (ceux sans aucun montant ne sont pas dans les sommes).
+  const missing = drafts.flatMap(g => g.members).filter(m => m.id && !names.has(m.id)).map(m => m.id!);
+  if (missing.length) {
+    const users: any[] = await odoo.searchRead(session, "res.users", [["id", "in", missing], ["active", "in", [true, false]]], ["id", "name"], 0).catch(e => { if (odoo.isNetworkError(e)) throw e; return []; });
+    users.forEach(u => names.set(u.id, String(u.name)));
+  }
+  const mkRow = (m: Member): CaRow => {
+    const name = m.id ? names.get(m.id) || `Vendeur #${m.id}` : m.name;
+    const k = m.id ? `#${m.id}` : fold(name), kn = fold(name);
+    const get = (mp: Map<string, number>) => mp.get(k) || 0;
+    return {
+      name, todayOrders: get(todayOrders), todayShipped: get(todayShipped),
+      month: get(month), monthBudget: budDirect.get(kn) || 0, pending: get(pending),
+      ytd: get(ytdDirect) + get(ytdIndirect), ytdBudget: budYtd.get(kn) || 0,
+    };
+  };
+  const zero = (name: string): CaRow => ({ name, todayOrders: 0, todayShipped: 0, month: 0, monthBudget: 0, pending: 0, ytd: 0, ytdBudget: 0 });
+  const groups: CaGroup[] = drafts.filter(g => g.members.length).map(g => {
+    const rows = g.members.map(mkRow);
+    return { name: g.single ? rows[0].name : g.name, rows, total: g.single ? rows[0] : zero(g.name), single: g.single };
+  });
   if (!groups.length) throw new Error("Feuille REPORTING du tableau de bord : équipes introuvables.");
   const sum = (name: string, rs: CaRow[]): CaRow => rs.reduce((t, x) => ({
     name, todayOrders: t.todayOrders + x.todayOrders, todayShipped: t.todayShipped + x.todayShipped, month: t.month + x.month,
