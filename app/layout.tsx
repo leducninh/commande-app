@@ -1,14 +1,15 @@
 import "./globals.css";
 import { asset } from "@/lib/appTarget";
 
-// Icône (onglet, écran d'accueil iPad / PWA) : celle de l'app iOS.
+// Icône (onglet, écran d'accueil iPad / PWA) : vague Flow (« ?v=2 » force les
+// navigateurs à reprendre la nouvelle icône au lieu de celle gardée en cache).
 export const metadata = {
   title: "Flow",
   description: "Outil de prise de commande — connexion directe Odoo",
   manifest: asset("/manifest.webmanifest"),
   icons: {
-    icon: [{ url: asset("/icons/favicon-32.png"), sizes: "32x32" }, { url: asset("/icons/icon-192.png"), sizes: "192x192" }],
-    apple: asset("/icons/apple-touch-icon.png"),
+    icon: [{ url: asset("/icons/favicon-32.png?v=2"), sizes: "32x32" }, { url: asset("/icons/icon-192.png?v=2"), sizes: "192x192" }],
+    apple: asset("/icons/apple-touch-icon.png?v=2"),
   },
   appleWebApp: { capable: true, title: "Flow", statusBarStyle: "default" as const },
 };
