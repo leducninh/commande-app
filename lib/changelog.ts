@@ -8,6 +8,7 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     date: "2026-11-30",
     items: [
+      "Préparation de RDV : la carte « Offres 2026 » compte aussi les offres en devis (ex. « 4 faites · 1 en devis · 5 à proposer »).",
       "Préparation de RDV : les menus « Offre à proposer » restent en blanc (plus de fond vert quand une variante est choisie).",
       "Préparation de RDV : nouvelles colonnes « Proposition IA » (variante conseillée, calculée d'après les achats du client, en rouge gras — elle ne change pas quand on choisit une autre offre) et « Offre à proposer » (menu, prérempli avec la proposition IA ; plus de ligne vide « Offre à proposer… »), puis Note et N/A.",
       "Préparation de RDV et Mes MEA : « Offre prévue » devient « Offre à proposer ». Le menu affiche d'office la variante proposée (ex. « Standard ») ; il passe en vert quand une autre variante est choisie et enregistrée.",

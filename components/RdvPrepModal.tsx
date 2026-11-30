@@ -166,7 +166,7 @@ export default function RdvPrepModal({ session, client, onClose: onCloseProp, on
             <Kpi label="CA à date N" value={data.ca.n != null ? <CountUp fromZero value={data.ca.n} format={eur} /> : "—"} />
             <Kpi label="CA à date N-1" value={data.ca.n1 != null ? <CountUp fromZero value={data.ca.n1} format={eur} /> : "—"} />
             <Kpi label="Évolution" value={evo == null ? "—" : `${evo >= 0 ? "+" : ""}${evo.toFixed(1)} %`} color={evo == null ? C.text : evo >= 0 ? C.green : C.red} />
-            <Kpi label={`Offres ${new Date().getFullYear()}`} value={`${counts.pris} faite${counts.pris > 1 ? "s" : ""} · ${counts.todo} à proposer`} small />
+            <Kpi label={`Offres ${new Date().getFullYear()}`} value={`${counts.pris} faite${counts.pris > 1 ? "s" : ""} · ${counts.devis} en devis · ${counts.todo} à proposer`} small />
           </div>
 
           {/* Offres de l'année en cours */}
