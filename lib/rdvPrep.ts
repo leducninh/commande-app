@@ -150,7 +150,7 @@ function splitCode(label: string) {
 const snap = (p: any, q: number) => { const s = saleStep(p); return q <= 0 ? 0 : Math.max(s, Math.round(q / s) * s); };
 
 // ── Modèles de devis d'une campagne → produits mis en avant, kit, variantes ──
-export interface TemplateCtx { tLines: any[]; tlm: { discount?: string; freeType?: string }; pMap: Map<number, any>; templates: any[] }
+export interface TemplateCtx { tLines: any[]; tlm: { discount?: string; freeType?: string }; pMap: Map<number, any>; templates: any[]; minQty?: Map<number, number> }   // minQty : modèle → quantité minimum de sa « Remise et Fidélité »
 export interface CampaignBase { campaign: MeaCampaign; variants: PrepVariant[]; tpls: any[]; prodLines: any[]; kit: { code: string; name: string }[]; linesOf: (tpl: any) => any[]; isKit: (l: any) => boolean; pMap: Map<number, any>; discountField?: string }
 
 // Modèles de devis d'une campagne : ceux qui contiennent un de ses articles 7…
@@ -160,7 +160,12 @@ export const templatesOf = (templates: any[], c: MeaCampaign) =>
   : fold(c.key) ? templates.filter(t => fold(String(t.name || "")).startsWith(fold(c.key)) && !/implantation/i.test(String(t.name))) : [];
 
 // Palier et remise écrits dans le nom du modèle : « Standard (24 unités // 20% remise) ».
-export const nameUnits = (n: string) => Number((/(\d+)\s*unit[ée]s?/i.exec(n) || [])[1]) || 0;
+// « (24 unités …) », « (48 coffrets + 8 offerts) », « (6 us min.) », « (à partir de 6 unités) » ;
+// pas « inférieure à 24 us » (plafond, pas palier).
+export const nameUnits = (n: string) => {
+  const m = /(inf[ée]rieure?s?\s+[àa]\s+)?(\d+)\s*(?:unit[ée]s?|us\b|coffrets?)/i.exec(n);
+  return m && !m[1] ? Number(m[2]) || 0 : 0;
+};
 export const namePct = (n: string) => Number(((/(\d+(?:[.,]\d+)?)\s*%\s*(?:de\s+)?remise/i.exec(n) || [])[1] || "0").replace(",", ".")) || 0;
 
 // Produit de VENTE (référence en 1…) : seul repris sur le BDC. Les séparateurs
@@ -174,7 +179,9 @@ export function campaignBase(ctx: TemplateCtx, c: MeaCampaign): CampaignBase {
   const isSaleLine = (l: any) => isSaleProduct(ctx.pMap.get(m2oId(l.product_id)!));
   const variants: PrepVariant[] = tpls.map(tpl => ({
     id: tpl.id, name: String(tpl.name),
-    total: linesOf(tpl).filter(l => !isKit(l) && isSaleLine(l)).reduce((s, l) => s + (Number(l.product_uom_qty) || 0), 0) || nameUnits(String(tpl.name || "")),
+    // Palier = quantité minimum de la « Remise et Fidélité » du modèle ; à défaut,
+    // la quantité écrite dans le nom du modèle ; sinon le total de ses produits de vente.
+    total: ctx.minQty?.get(tpl.id) || nameUnits(String(tpl.name || "")) || linesOf(tpl).filter(l => !isKit(l) && isSaleLine(l)).reduce((s, l) => s + (Number(l.product_uom_qty) || 0), 0),
   })).sort((a, b) => a.total - b.total);
   const seen = new Set<number>(); const kitSeen = new Set<number>();
   const prodLines: any[] = []; const kit: { code: string; name: string }[] = [];
@@ -288,7 +295,7 @@ export async function currentYearCampaigns(session: odoo.OdooSession, campaigns:
 // Contexte des modèles (lignes, articles) pour une liste de campagnes.
 export async function loadTemplateCtx(session: odoo.OdooSession, campaigns: MeaCampaign[]): Promise<TemplateCtx> {
   const tlm = await templateLineMeta(session);
-  const templates: any[] = await odoo.searchRead(session, "sale.order.template", [], ["id", "name", "sale_order_template_line_ids"], 0).catch(() => []);
+  const templates: any[] = await odoo.searchRead(session, "sale.order.template", [["active", "in", [true, false]]], ["id", "name", "sale_order_template_line_ids"], 0).catch(() => []);
   const used = campaigns.flatMap(c => templatesOf(templates, c));
   const lineIds = used.flatMap(t => t.sale_order_template_line_ids || []);
   const tLines: any[] = lineIds.length ? await odoo.searchRead(session, "sale.order.template.line", [["id", "in", lineIds]],
@@ -296,7 +303,48 @@ export async function loadTemplateCtx(session: odoo.OdooSession, campaigns: MeaC
   const productIds = Array.from(new Set(tLines.map(l => m2oId(l.product_id)).filter(Boolean))) as number[];
   const products: any[] = productIds.length ? await odoo.searchRead(session, "product.product", [["id", "in", productIds]],
     ["id", "name", "default_code", "barcode", "lst_price", "product_tmpl_id", ...await optionalProductFields(session)], 0) : [];
-  return { tLines, tlm, templates, pMap: new Map<number, any>(products.map(p => [p.id, p])) };
+  const pMap = new Map<number, any>(products.map(p => [p.id, p]));
+  const minQty = await templateMinQty(session, used, tLines, pMap);
+  return { tLines, tlm, templates, pMap, minQty };
+}
+
+// « Remise et Fidélité » (loyalty.program) de chaque modèle de devis : la promo
+// dont le nom commence par le code de l'article 7… du modèle (« 7131492 MEA Laits
+// … - Standard (…) »), archivées comprises. Plusieurs promos pour un même code
+// (« Essentiel - Exclusif retail », « … MARCEL & FILS », « … SO BIO ») : celle dont
+// le nom correspond à celui du modèle. Renvoie modèle → plus petite « quantité
+// minimum » (minimum_qty) de ses règles.
+async function templateMinQty(session: odoo.OdooSession, tpls: any[], tLines: any[], pMap: Map<number, any>): Promise<Map<number, number>> {
+  const out = new Map<number, number>();
+  const lineById = new Map<number, any>(tLines.map(l => [l.id, l]));
+  const codesOf = new Map<number, string[]>();
+  for (const t of tpls) {
+    const codes = (t.sale_order_template_line_ids || []).map((id: number) => lineById.get(id)).filter((l: any) => l?.product_id)
+      .map((l: any) => String(pMap.get(m2oId(l.product_id)!)?.default_code || "").trim()).filter((c: string) => /^7\d{6}$/.test(c));
+    if (codes.length) codesOf.set(t.id, Array.from(new Set(codes)));
+  }
+  const allCodes = Array.from(new Set(Array.from(codesOf.values()).flat()));
+  if (!allCodes.length) return out;
+  try {
+    const dom: any[] = [["active", "in", [true, false]], ...Array(allCodes.length - 1).fill("|"), ...allCodes.map(c => ["name", "=like", `${c}%`])];
+    const progs: any[] = await odoo.searchRead(session, "loyalty.program", dom, ["id", "name", "active", "rule_ids"], 0);
+    const ruleIds = progs.flatMap(p => p.rule_ids || []);
+    const rules: any[] = ruleIds.length ? await odoo.searchRead(session, "loyalty.rule", [["id", "in", ruleIds]], ["id", "minimum_qty"], 0) : [];
+    const ruleQty = new Map<number, number>(rules.map(r => [r.id, Number(r.minimum_qty) || 0]));
+    const fold = (x: string) => x.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
+    const bare = (n: string) => fold(String(n || "").replace(/^\s*\[?7\d{6}\]?\s*/, ""));
+    for (const t of tpls) {
+      const codes = codesOf.get(t.id); if (!codes) continue;
+      const cands = progs.filter(p => codes.some(c => String(p.name || "").trim().replace(/^\[/, "").startsWith(c)));
+      if (!cands.length) continue;
+      const tn = fold(String(t.name || ""));
+      const score = (p: any) => (bare(p.name) === tn ? 4 : tn.startsWith(bare(p.name)) || bare(p.name).startsWith(tn) ? 2 : 0) + (p.active ? 1 : 0);
+      const prog = [...cands].sort((a, b) => score(b) - score(a) || b.id - a.id)[0];
+      const qs = (prog.rule_ids || []).map((id: number) => ruleQty.get(id) || 0).filter((q: number) => q > 0);
+      if (qs.length) out.set(t.id, Math.min(...qs));
+    }
+  } catch (e) { if (odoo.isNetworkError(e)) throw e; }
+  return out;
 }
 
 // ── BDC en lot (fin de séminaire) : une campagne, plusieurs clients ──────────
@@ -379,7 +427,7 @@ export async function loadRdvPrep(session: odoo.OdooSession, client: any): Promi
   const active = await currentYearCampaigns(session, active0, y);
 
   // ── Modèles de devis des campagnes (produits mis en avant + kit) ──
-  const { tLines, tlm, templates, pMap } = await loadTemplateCtx(session, active);
+  const { tLines, tlm, templates, pMap, minQty } = await loadTemplateCtx(session, active);
   const productIds = Array.from(pMap.keys());
 
   // ── Achats du client sur ces produits : N-1 (année complète) et N (à date) ──
@@ -398,7 +446,7 @@ export async function loadRdvPrep(session: odoo.OdooSession, client: any): Promi
     const unfit = tpls.filter(tp => !nameFits(String(tp.name || ""), kind));
     if (unfit.length < tpls.length) unfit.forEach(tp => dropped.add(tp.id));
   }
-  const ctx: TemplateCtx = { tLines, tlm, pMap, templates: templates.filter(tp => !dropped.has(tp.id)) };
+  const ctx: TemplateCtx = { tLines, tlm, pMap, minQty, templates: templates.filter(tp => !dropped.has(tp.id)) };
   const prepCampaigns: PrepCampaign[] = active.map(c0 => {
     const fit = c0.offers.filter(o => nameFits(o.variant, kind));
     const c = fit.length ? { ...c0, offers: fit } : c0;
