@@ -153,7 +153,7 @@ export async function cancelRequest(session: odoo.OdooSession, requestId: number
 }
 
 // ── Contrat conseillé d'après le « Statut client » (res.partner.x_statut_client_id) ──
-// Statut « Compagnon » → modèle « … - Compagnon 2026 » (ou « Compagnon 2026 (v2) »).
+// Statut « Compagnon » → modèle « … - Compagnon 2026 » (jamais les variantes (v2), (v3)…).
 // Comparaison souple : accents, casse, année, (vN), pluriel et une lettre d'écart
 // (« Herbacée » ↔ « Herbacées », « Anthylide » ↔ « Anthyllide »).
 const tplKey = (s: string) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "")
@@ -177,8 +177,9 @@ const tplRank = (name: string) => {
 export function suggestTemplate(templates: SignTemplate[], status: string): SignTemplate | null {
   const k = tplKey(status); if (!k) return null;
   const tail = (n: string) => { const i = n.lastIndexOf(" - "); return i > 0 ? n.slice(i + 3) : n; };
-  const hits = templates.filter(t => oneEdit(tplKey(tail(t.name)), k));
-  // Plusieurs versions : la plus récente (année, puis (v2)…).
+  // Jamais les variantes « (v2) », « (v3) »… : seulement le modèle de base.
+  const hits = templates.filter(t => !/\(v\d+\)/i.test(t.name) && oneEdit(tplKey(tail(t.name)), k));
+  // Plusieurs années : la plus récente.
   return hits.sort((a, b) => tplRank(b.name) - tplRank(a.name))[0] || null;
 }
 export async function loadClientStatus(session: odoo.OdooSession, clientId: number): Promise<string> {
