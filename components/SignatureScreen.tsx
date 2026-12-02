@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import HomeButton from "@/components/HomeButton";
 import { ListSkeleton, Sk } from "@/components/motion";
 import * as odoo from "@/lib/odoo";
-import { NOT_SUPPLIER } from "@/lib/clients";
+import { scopeDomain } from "@/lib/clients";
 import {
   loadRequests, loadTemplates, loadClientStatus, suggestTemplate, loadContacts, createContact, updateContactEmail, createRequest,
   onsiteUrl, onsiteAvailable, resend, cancelRequest, signedPdfUrl, originPdfUrl, OnsiteUnavailable,
@@ -451,7 +451,8 @@ function ClientPicker({ session, onPick }: { session: odoo.OdooSession; onPick: 
     const t = q.trim(); if (t.length < 2) { setRows([]); return; }
     setRows(null);
     const h = setTimeout(() => {
-      odoo.searchRead(session, "res.partner", [["is_company", "=", true], NOT_SUPPLIER, "|", "|", ["name", "ilike", t], ["ref", "ilike", t], ["city", "ilike", t]],
+      // Seulement les clients du secteur du commercial (même filtre que « Mes clients » de l'accueil).
+      odoo.searchRead(session, "res.partner", [["is_company", "=", true], ...scopeDomain(session.uid, "clients"), "|", "|", ["name", "ilike", t], ["ref", "ilike", t], ["city", "ilike", t]],
         ["name", "ref", "city", "user_id"], 20, "name").then(setRows).catch(() => setRows([]));
     }, 250);
     return () => clearTimeout(h);
@@ -460,7 +461,7 @@ function ClientPicker({ session, onPick }: { session: odoo.OdooSession; onPick: 
     <div>
       <div style={{ position: "relative" }}>
         <span style={{ position: "absolute", left: 14, top: "50%", transform: "translateY(-50%)", color: C.muted, display: "flex" }}><Ic d={P.search} size={16} /></span>
-        <input autoFocus value={q} onChange={e => setQ(e.target.value)} placeholder="Nom, code client ou ville…"
+        <input autoFocus value={q} onChange={e => setQ(e.target.value)} placeholder="Mes clients : nom, code client ou ville…"
           style={{ width: "100%", boxSizing: "border-box", height: 48, padding: "0 14px 0 40px", borderRadius: 14, border: `1.5px solid ${C.border}`, fontSize: 15, fontFamily: "inherit", outline: "none" }} />
       </div>
       <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 12 }}>
