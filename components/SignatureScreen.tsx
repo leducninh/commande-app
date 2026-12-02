@@ -8,7 +8,7 @@ import { ListSkeleton, Sk } from "@/components/motion";
 import * as odoo from "@/lib/odoo";
 import { NOT_SUPPLIER } from "@/lib/clients";
 import {
-  loadRequests, loadTemplates, loadContacts, createContact, updateContactEmail, createRequest,
+  loadRequests, loadTemplates, loadClientStatus, suggestTemplate, loadContacts, createContact, updateContactEmail, createRequest,
   onsiteUrl, onsiteAvailable, resend, cancelRequest, signedPdfUrl, originPdfUrl, OnsiteUnavailable,
   type SignRequest, type SignTemplate, type SignContact, type SignState,
 } from "@/lib/sign";
@@ -311,6 +311,7 @@ function NewContract({ session, client: fixedClient, onClose, onDone }: {
   const [step, setStep] = useState(fixedClient ? 1 : 0);
   const [templates, setTemplates] = useState<SignTemplate[] | null>(null);
   const [tpl, setTpl] = useState<SignTemplate | null>(null);
+  const [status, setStatus] = useState<string | null>(null);   // Statut client (x_statut_client_id)
   const [contacts, setContacts] = useState<SignContact[] | null>(null);
   const [signer, setSigner] = useState<SignContact | null>(null);
   const [onsiteOk, setOnsiteOk] = useState<boolean | null>(null);
@@ -326,7 +327,12 @@ function NewContract({ session, client: fixedClient, onClose, onDone }: {
     if (!client) return;
     setContacts(null); setSigner(null);
     loadContacts(session, client.id).then(setContacts).catch(e => setErr(`Contacts indisponibles : ${errMsg(e)}`));
+    setStatus(null);
+    loadClientStatus(session, client.id).then(setStatus);
   }, [session, client]);
+  // Contrat conseillé d'après le statut du client : présélectionné tant que rien n'est choisi.
+  const suggested = useMemo(() => templates && status ? suggestTemplate(templates, status) : null, [templates, status]);
+  useEffect(() => { if (suggested) setTpl(t => t || suggested); }, [suggested]);
 
   const steps = ["Client", "Contrat", "Signataire", "Envoi"];
   const canNext = step === 0 ? !!client : step === 1 ? !!tpl : step === 2 ? !!signer && (mode === "onsite" || emailOk(signer.email)) : true;
@@ -378,7 +384,7 @@ function NewContract({ session, client: fixedClient, onClose, onDone }: {
 
         <div key={step} className="fade-in" style={{ flex: 1, overflowY: "auto", padding: "18px 22px" }}>
           {step === 0 && <ClientPicker session={session} onPick={c => { setClient(c); setStep(1); }} />}
-          {step === 1 && <TemplatePicker templates={templates} value={tpl} onPick={t => { setTpl(t); setStep(2); }} />}
+          {step === 1 && <TemplatePicker templates={templates} value={tpl} status={status} suggested={suggested} onPick={t => { setTpl(t); setStep(2); }} />}
           {step === 2 && client && <SignerPicker session={session} clientId={client.id} contacts={contacts} value={signer}
             onContacts={setContacts} onPick={setSigner} onError={setErr} />}
           {step === 3 && tpl && signer && (
@@ -475,7 +481,7 @@ function ClientPicker({ session, onPick }: { session: odoo.OdooSession; onPick: 
   );
 }
 
-function TemplatePicker({ templates, value, onPick }: { templates: SignTemplate[] | null; value: SignTemplate | null; onPick: (t: SignTemplate) => void }) {
+function TemplatePicker({ templates, value, status, suggested, onPick }: { templates: SignTemplate[] | null; value: SignTemplate | null; status: string | null; suggested: SignTemplate | null; onPick: (t: SignTemplate) => void }) {
   const [q, setQ] = useState("");
   if (!templates) return <div style={{ display: "grid", gap: 10 }}>{[0, 1, 2, 3].map(i => <Sk key={i} h={64} r={14} />)}</div>;
   const norm = (s: string) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
@@ -488,6 +494,17 @@ function TemplatePicker({ templates, value, onPick }: { templates: SignTemplate[
       {templates.length > 6 && (
         <input value={q} onChange={e => setQ(e.target.value)} placeholder="Rechercher un modèle…"
           style={{ width: "100%", boxSizing: "border-box", height: 42, padding: "0 14px", borderRadius: 12, border: `1.5px solid ${C.border}`, fontSize: 14, fontFamily: "inherit", outline: "none", marginBottom: 14 }} />
+      )}
+      {status && (
+        <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", borderRadius: 12, marginBottom: 14, fontSize: 13, lineHeight: 1.4,
+          background: suggested ? C.tealSoft : "#fafbfc", border: `1px solid ${suggested ? "#99f6e4" : C.line}`, color: C.textSec }}>
+          <span style={{ width: 28, height: 28, borderRadius: 8, background: suggested ? C.teal : C.line, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+            <Ic d={suggested ? P.check : P.doc} size={14} color={suggested ? "#fff" : C.mutedDark} w={suggested ? 3 : 2} />
+          </span>
+          <span>Statut client : <strong style={{ color: C.text }}>{status}</strong>
+            {suggested ? <> — contrat conseillé : <strong style={{ color: C.tealDark }}>{splitName(suggested.name).tail}</strong></> : <> — aucun contrat ne correspond, choisis-le ci-dessous.</>}
+          </span>
+        </div>
       )}
       {!templates.length && <div style={{ textAlign: "center", color: C.muted, padding: 24 }}>Aucun modèle de contrat dans Odoo Signature.</div>}
       {Array.from(groups.entries()).map(([h, ts]) => (
@@ -504,6 +521,7 @@ function TemplatePicker({ templates, value, onPick }: { templates: SignTemplate[
                   <span style={{ width: 34, height: 40, borderRadius: 8, background: on ? C.indigo : C.indigoSoft, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><Ic d={P.doc} size={17} color={on ? "#fff" : C.indigo} /></span>
                   <span style={{ minWidth: 0 }}>
                     <span style={{ display: "block", fontSize: 13.5, fontWeight: 800, color: C.text, lineHeight: 1.25 }}>{nm}</span>
+                    {suggested?.id === t.id && <span style={{ display: "inline-block", marginTop: 4, padding: "1px 7px", borderRadius: 99, background: C.tealSoft, color: C.tealDark, fontSize: 10.5, fontWeight: 800 }}>Conseillé · {status}</span>}
                   </span>
                 </button>
               );

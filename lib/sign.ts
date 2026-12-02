@@ -151,3 +151,38 @@ export async function resend(session: odoo.OdooSession, requestId: number) {
 export async function cancelRequest(session: odoo.OdooSession, requestId: number) {
   await odoo.callMethod(session, "sign.request", "cancel", [[requestId]]);
 }
+
+// ── Contrat conseillé d'après le « Statut client » (res.partner.x_statut_client_id) ──
+// Statut « Compagnon » → modèle « … - Compagnon 2026 » (ou « Compagnon 2026 (v2) »).
+// Comparaison souple : accents, casse, année, (vN), pluriel et une lettre d'écart
+// (« Herbacée » ↔ « Herbacées », « Anthylide » ↔ « Anthyllide »).
+const tplKey = (s: string) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "")
+  .replace(/\(.*?\)/g, " ").replace(/\b(19|20)\d\d\b/g, " ").replace(/[^a-z]+/g, " ").trim()
+  .split(" ").filter(Boolean).map(w => w.length > 3 ? w.replace(/s$/, "") : w).join(" ");
+function oneEdit(a: string, b: string): boolean {
+  if (a === b) return true;
+  if (Math.abs(a.length - b.length) > 1 || Math.min(a.length, b.length) < 5) return false;
+  let i = 0, j = 0, diff = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) { i++; j++; continue; }
+    if (++diff > 1) return false;
+    if (a.length > b.length) i++; else if (b.length > a.length) j++; else { i++; j++; }
+  }
+  return diff + (a.length - i) + (b.length - j) <= 1;
+}
+const tplRank = (name: string) => {
+  const y = name.match(/\b(19|20)\d\d\b/g); const v = name.match(/\(v(\d+)\)/i);
+  return (y ? Math.max(...y.map(Number)) : 0) * 100 + (v ? Number(v[1]) : 1);
+};
+export function suggestTemplate(templates: SignTemplate[], status: string): SignTemplate | null {
+  const k = tplKey(status); if (!k) return null;
+  const tail = (n: string) => { const i = n.lastIndexOf(" - "); return i > 0 ? n.slice(i + 3) : n; };
+  const hits = templates.filter(t => oneEdit(tplKey(tail(t.name)), k));
+  // Plusieurs versions : la plus récente (année, puis (v2)…).
+  return hits.sort((a, b) => tplRank(b.name) - tplRank(a.name))[0] || null;
+}
+export async function loadClientStatus(session: odoo.OdooSession, clientId: number): Promise<string> {
+  const r = await odoo.searchRead(session, "res.partner", [["id", "=", clientId]], ["x_statut_client_id"], 1).catch(() => []);
+  const v = r[0]?.x_statut_client_id;
+  return Array.isArray(v) ? String(v[1] || "") : "";
+}
