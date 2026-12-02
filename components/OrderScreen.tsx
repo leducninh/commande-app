@@ -13,6 +13,7 @@ import QtyPad from "@/components/QtyPad";
 import PerimesReportScreen from "@/components/PerimesReportScreen";
 import VisitPriority from "@/components/VisitPriority";
 import Dashboard from "@/components/Dashboard";
+import SignatureScreen from "@/components/SignatureScreen";
 import AgendaGlass from "@/components/AgendaGlass";
 import { resolveClientFamily, odooRecordUrl } from "@/lib/perimes";
 import InvoiceHistory from "@/components/InvoiceHistory";
@@ -65,6 +66,7 @@ const C = {
 
 // ── Icônes SVG (remplacent les emojis du chrome — trait unique, currentColor) ──
 const ICON_PATHS: Record<string, React.ReactNode> = {
+  sign: <><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5"/><path d="M8 17c1.5-2 2.5-2 3 0s1.5 2 3-.5"/></>,
   trash: <><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6"/></>,
   calendar: <><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 11h18"/></>,
   clock: <><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></>,
@@ -852,12 +854,13 @@ export default function OrderScreen({ session, onBack, onToast, desktop }: Props
   // Semaine à ouvrir dans le planning quand on vient de l'agenda de l'accueil.
   const [planningDate, setPlanningDate] = useState<Date | null>(null);
   const [showDash, setShowDash] = useState(false);   // tableau de bord du commercial
+  const [signScreen, setSignScreen] = useState<{ client?: any } | null>(null);   // Contrats & signatures
   // Bouton « Accueil » (components/HomeButton) de n'importe quel écran : ferme les
   // écrans ouverts par-dessus et revient à l'accueil, sans client (comme le ✕ du
   // badge client ; le panier en cours reste dans les brouillons).
   const goHomeRef = useRef<() => void>(() => {});
   goHomeRef.current = () => {
-    setShowDash(false); setShowPrep(false); setShowAppointment(false); setShowClientNote(false);
+    setShowDash(false); setSignScreen(null); setShowPrep(false); setShowAppointment(false); setShowClientNote(false);
     setShowDraftsPanel(false); setShowPromoPanel(false); setShowPending(false);
     setDone(null); setNote(""); setResumePrompt(null);
     setClient(null); setCart({}); setAppliedPromos({}); setStep("client");
@@ -1726,6 +1729,14 @@ export default function OrderScreen({ session, onBack, onToast, desktop }: Props
             Tableau de bord
           </button>
         )}
+        {/* Contrats & signatures (Odoo Signature) : suivi de tous mes contrats */}
+        {step === "client" && (
+          <button onClick={() => setSignScreen({})}
+            style={{ display: "flex", alignItems: "center", gap: 6, height: 36, padding: "0 14px", borderRadius: 10, background: C.bg, border: `1px solid ${C.border}`, cursor: "pointer", fontFamily: "inherit", fontSize: 13, fontWeight: 600, color: C.textSec }}>
+            <Icon name="sign" size={15} /> Signatures
+          </button>
+        )}
+        {signScreen && <SignatureScreen session={session} client={signScreen.client} startNew={!!signScreen.client} onClose={() => setSignScreen(null)} onToast={onToast} />}
         {showDash && <Dashboard session={session} onClose={() => setShowDash(false)} onOpenClient={c => { setShowDash(false); selectClient(c); }} onToast={onToast} />}
 
         {/* Utilisateur Odoo connecté : initiales (Astrid Bodin → AB), nom au survol */}
@@ -1939,6 +1950,7 @@ export default function OrderScreen({ session, onBack, onToast, desktop }: Props
           onNoteRec={() => { setNoteAutoRec(true); setShowClientNote(true); }}
           onPerime={() => setStep("perime")}
           onImportBon={() => pickBonFile("hub")}
+          onSign={() => setSignScreen({ client })}
         />
       )}
 
@@ -3211,12 +3223,13 @@ function ClientStep({ session, onSelect, onImportBon, onOpenPlanning, onToast, d
 // ═══════════════════════════════════════════════════════════════════════════
 // HUB CLIENT — écran d'accueil une fois le client sélectionné
 // ═══════════════════════════════════════════════════════════════════════════
-function ClientHub({ session, client, hasDraft, onPrep, onOrder, onHistory, onAppointment, onNote, onNoteRec, onPerime, onImportBon }: {
+function ClientHub({ session, client, hasDraft, onPrep, onOrder, onHistory, onAppointment, onNote, onNoteRec, onPerime, onImportBon, onSign }: {
   session: odoo.OdooSession; client: any; hasDraft: boolean;
   onPrep: () => void;
   onOrder: () => void; onHistory: () => void; onAppointment: () => void; onNote: () => void; onNoteRec: () => void;
   onPerime: () => void;
   onImportBon: () => void;
+  onSign: () => void;
 }) {
   const [stats, setStats] = useState<{ ca: number; count: number; lastDate: string | null } | null>(null);
 
@@ -3291,6 +3304,7 @@ function ClientHub({ session, client, hasDraft, onPrep, onOrder, onHistory, onAp
     { key: "rdv", icon: "calendar", title: "Prendre un RDV", subtitle: "Agenda Odoo", primary: false, badge: false, onClick: onAppointment },
     { key: "note", icon: "note", title: "Note client", subtitle: "Compte rendu, vocal ou écrit", primary: false, badge: false, onClick: onNote },
     { key: "perime", icon: "package", title: "Retour périmés", subtitle: "Reprise + échange", primary: false, badge: false, onClick: onPerime },
+    { key: "sign", icon: "sign", title: "Contrats", subtitle: "Faire signer, suivre", primary: false, badge: false, onClick: onSign },
   ];
 
   return (
