@@ -8,7 +8,7 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     date: "2026-12-02",
     items: [
-      "Contrats de la fiche client : s'ouvre sur « Signés » si le client a au moins un contrat signé, sinon sur « À signer » (plus sur « Tous »).",
+      "Contrats de la fiche client : s'ouvre sur « Signés » si le client a au moins un contrat signé, sinon sur « Envoyés » (plus sur « Tous »). Le filtre et la pastille « À signer » s'appellent désormais « Envoyés » / « Envoyé ».",
       "Contrats, « Nouveau contrat » depuis l'accueil : la recherche du client ne propose que les clients de ton secteur (comme « Mes clients »).",
       "Contrats : le bon contrat est présélectionné d'après le « Statut client » de la fiche (ex. statut Compagnon → « Compagnon 2026 » ; les variantes « (v2) », « (v3) »… ne sont jamais proposées), avec un badge « Conseillé ». Tu peux toujours en choisir un autre.",
       "Nouveau : « Contrats & signatures » (bouton « Signatures » de l'accueil, tuile « Contrats » de la fiche client). Envoie un contrat Odoo Signature en 3 étapes — modèle, signataire (contacts du client, badge « a déjà signé », e-mail ou nouveau contact ajoutés sur place), envoi — puis suis-le : à signer / signés / annulés, relance, annulation, PDF signé. Signature sur place (le client signe sur la tablette) : disponible une fois le module Odoo « wala_signature_flow » installé.",

@@ -22,7 +22,7 @@ const C = {
   grad: "linear-gradient(135deg, #2dd4bf 0%, #4f46e5 100%)",
 };
 const STATE: Record<SignState, { label: string; color: string; bg: string }> = {
-  sent: { label: "À signer", color: C.amber, bg: C.amberSoft },
+  sent: { label: "Envoyé", color: C.amber, bg: C.amberSoft },
   shared: { label: "Partagé", color: C.indigo, bg: C.indigoSoft },
   signed: { label: "Signé", color: C.green, bg: C.greenSoft },
   canceled: { label: "Annulé", color: C.grey, bg: C.greySoft },
@@ -90,7 +90,7 @@ export default function SignatureScreen({ session, client, startNew = false, onC
   useEffect(() => {
     if (startNew && !autoOpened && reqs) { setAutoOpened(true); if (!reqs.length) setWizard(true); }
   }, [startNew, autoOpened, reqs]);
-  // Fiche client : au premier chargement, « Signés » s'il y en a au moins un, sinon « À signer ».
+  // Fiche client : au premier chargement, « Signés » s'il y en a au moins un, sinon « Envoyés ».
   const [filterSet, setFilterSet] = useState(false);
   useEffect(() => {
     if (!client || filterSet || !reqs) return;
@@ -258,7 +258,7 @@ export default function SignatureScreen({ session, client, startNew = false, onC
 
       <div style={{ maxWidth: 980, margin: "-14px auto 0", padding: "0 24px 48px" }}>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 12, marginBottom: 16 }}>
-          {tile("todo", "À signer", counts.todo, "#d97706", C.amberSoft, "en attente du client")}
+          {tile("todo", "Envoyés", counts.todo, "#d97706", C.amberSoft, "en attente du client")}
           {tile("signed", "Signés", counts.signed, C.green, C.greenSoft, avgDays != null ? `signés en ${avgDays} j en moyenne` : "contrats finalisés")}
           {tile("closed", "Annulés / expirés", counts.closed, C.grey, C.greySoft)}
           {tile("all", "Tous", counts.all, C.indigo, C.indigoSoft)}
