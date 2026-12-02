@@ -72,7 +72,7 @@ export default function SignatureScreen({ session, client, startNew = false, onC
 }) {
   const [reqs, setReqs] = useState<SignRequest[] | null>(null);
   const [error, setError] = useState("");
-  const [filter, setFilter] = useState<Filter>(client ? "all" : "todo");
+  const [filter, setFilter] = useState<Filter>("todo");
   const [q, setQ] = useState("");
   const [wizard, setWizard] = useState(false);
   const [busy, setBusy] = useState<number | null>(null);
@@ -90,6 +90,13 @@ export default function SignatureScreen({ session, client, startNew = false, onC
   useEffect(() => {
     if (startNew && !autoOpened && reqs) { setAutoOpened(true); if (!reqs.length) setWizard(true); }
   }, [startNew, autoOpened, reqs]);
+  // Fiche client : au premier chargement, « Signés » s'il y en a au moins un, sinon « À signer ».
+  const [filterSet, setFilterSet] = useState(false);
+  useEffect(() => {
+    if (!client || filterSet || !reqs) return;
+    setFilterSet(true);
+    if (reqs.some(r => r.state === "signed")) setFilter("signed");
+  }, [client, filterSet, reqs]);
   useEffect(() => { onsiteAvailable(session).then(setOnsiteOk).catch(() => setOnsiteOk(false)); }, [session]);
   // Retour d'une signature sur place (onglet Odoo) : on rafraîchit (au plus toutes les 10 s).
   useEffect(() => {
