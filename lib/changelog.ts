@@ -8,6 +8,7 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     date: "2026-12-02",
     items: [
+      "Connexion : une URL Odoo copiée depuis le navigateur (ex. « https://…dev.odoo.com/odoo/users/11 ») est nettoyée automatiquement — seule l'adresse du site est gardée.",
       "Fiche client, onglet « Factures » : recherche par n° de facture ou d'avoir (ex. « 12466 » ou « RVT/2026/00328 »). Une facture trouvée s'affiche avec ses avoirs ; un avoir trouvé affiche la facture à laquelle il est lié (même d'une autre année). La pièce trouvée est encadrée.",
     ],
   },

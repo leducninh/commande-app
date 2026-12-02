@@ -39,6 +39,15 @@ export function dbFromUrl(url: string): string {
   } catch { return ""; }
 }
 
+// Ne garde que l'adresse du site : https://xxx.odoo.com/odoo/users/11 → https://xxx.odoo.com
+// (chemin, paramètres et # en trop supprimés ; https:// ajouté s'il manque).
+export function cleanOdooUrl(url: string): string {
+  const u = url.trim();
+  if (!u) return "";
+  try { return new URL(/^https?:\/\//i.test(u) ? u : `https://${u}`).origin; }
+  catch { return u.replace(/\/+$/, ""); }
+}
+
 export default function LoginScreen({ onLogin }: Props) {
   const [url, setUrl] = useState(DEFAULT_URL);
   const [login, setLogin] = useState(DEFAULT_LOGIN);
@@ -79,7 +88,8 @@ export default function LoginScreen({ onLogin }: Props) {
     }
     setLoading(true);
     try {
-      const cleanUrl = url.trim().replace(/\/$/, "");
+      const cleanUrl = cleanOdooUrl(url);
+      setUrl(cleanUrl);
       const session = await odoo.authenticate({ url: cleanUrl, db }, login.trim(), password);
       localStorage.setItem(LS_CONFIG, JSON.stringify({ url: cleanUrl, db, login: login.trim() }));
       onLogin(session);
@@ -105,7 +115,7 @@ export default function LoginScreen({ onLogin }: Props) {
           </div>
         )}
 
-        <Field label="URL Odoo" value={url} onChange={setUrl} placeholder="https://monentreprise.odoo.com" />
+        <Field label="URL Odoo" value={url} onChange={setUrl} onBlur={() => setUrl(u => cleanOdooUrl(u) || u)} placeholder="https://monentreprise.odoo.com" />
         <Field label="Identifiant" value={login} onChange={setLogin} placeholder="prenom.nom@entreprise.fr"
           onFocus={e => {
             // Identifiant encore vide (« @drhauschka.fr » seul) : curseur devant le @
@@ -125,7 +135,7 @@ export default function LoginScreen({ onLogin }: Props) {
   );
 }
 
-function Field({ label, value, onChange, placeholder, type = "text", onFocus }: { label: string; value: string; onChange: (v: string) => void; placeholder: string; type?: string; onFocus?: (e: FocusEvent<HTMLInputElement>) => void }) {
+function Field({ label, value, onChange, placeholder, type = "text", onFocus, onBlur }: { label: string; value: string; onChange: (v: string) => void; placeholder: string; type?: string; onFocus?: (e: FocusEvent<HTMLInputElement>) => void; onBlur?: () => void }) {
   return (
     <div style={{ marginBottom: 14 }}>
       <label style={{ display: "block", fontSize: 12, fontWeight: 600, color: C.textSec, marginBottom: 6 }}>{label}</label>
@@ -134,6 +144,7 @@ function Field({ label, value, onChange, placeholder, type = "text", onFocus }: 
         value={value}
         onChange={e => onChange(e.target.value)}
         onFocus={onFocus}
+        onBlur={onBlur}
         placeholder={placeholder}
         style={{ width: "100%", boxSizing: "border-box", padding: "12px 14px", border: `1.5px solid ${C.border}`, borderRadius: 10, fontSize: 14, fontFamily: "inherit", color: C.text, outline: "none" }}
       />
