@@ -6,6 +6,12 @@ export interface ChangelogEntry { date: string; items: string[] }
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    date: "2026-12-02",
+    items: [
+      "Fiche client, onglet « Factures » : recherche par n° de facture ou d'avoir (ex. « 12466 » ou « RVT/2026/00328 »). Une facture trouvée s'affiche avec ses avoirs ; un avoir trouvé affiche la facture à laquelle il est lié (même d'une autre année). La pièce trouvée est encadrée.",
+    ],
+  },
+  {
     date: "2026-11-30",
     items: [
       "Nouvelle icône de Flow : double chevron blanc « » » sur dégradé turquoise → indigo (reprise de l'étiquette « Flow » des devis dans Odoo, module 1.54).",

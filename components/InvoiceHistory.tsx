@@ -42,10 +42,12 @@ export default function InvoiceHistory({ session, client, year }: { session: odo
   const [error, setError] = useState("");
   const [openId, setOpenId] = useState<number | null>(null);          // pièce ouverte dans la fenêtre de détail
   const [filter, setFilter] = useState<"all" | "refunds" | "due">("all");
+  const [query, setQuery] = useState("");
+  const [byIdAll, setByIdAll] = useState<Map<number, Move>>(new Map());   // pièces de l'année + liées d'autres années
 
   useEffect(() => {
     let cancelled = false;
-    setMoves(null); setError(""); setLinks(new Map());
+    setMoves(null); setError(""); setLinks(new Map()); setByIdAll(new Map());
     (async () => {
       try {
         const family = await resolveClientFamily(session, client).catch(() => [client.id]);
@@ -98,7 +100,7 @@ export default function InvoiceHistory({ session, client, year }: { session: odo
           if (inv && !(map.get(inv) || []).some(l => l.refund.id === r.id)) add(inv, { refund: r, amount: null });
         }
         if (cancelled) return;
-        setLinks(map); setMoves(rows);
+        setLinks(map); setByIdAll(byId); setMoves(rows);
       } catch (e: any) {
         if (!cancelled) setError(odoo.isNetworkError(e) ? "Factures indisponibles hors ligne" : `Factures indisponibles : ${e?.message || e}`);
       }
@@ -131,6 +133,28 @@ export default function InvoiceHistory({ session, client, year }: { session: odo
   const allRefunds = (moves || []).filter(m => m.move_type === "out_refund");
   const dueInvoices = invoices.filter(m => m.amount_residual > 0.01);
 
+  // Recherche par numéro de facture / avoir (ex. « 12466 », « RVT/2026/00328 »).
+  const norm = (v: string) => v.toLowerCase().replace(/[\s/_-]+/g, "");
+  const q = norm(query);
+  const matches = (m: Move) => q.length > 0 && norm(m.name).includes(q);
+  let search: { cards: Move[]; loose: Move[]; hits: Set<number> } | null = null;
+  if (q) {
+    const hits = new Set<number>();
+    const cards: Move[] = []; const loose: Move[] = [];
+    const pushCard = (m: Move) => { if (!cards.some(c => c.id === m.id)) cards.push(m); };
+    // Factures trouvées → la facture et ses avoirs.
+    invoices.filter(matches).forEach(m => { hits.add(m.id); pushCard(m); });
+    // Avoirs trouvés → la ou les factures liées (même d'une autre année).
+    allRefunds.filter(matches).forEach(r => {
+      hits.add(r.id);
+      const invIds: number[] = [];
+      links.forEach((ls, invId) => { if (ls.some(l => l.refund.id === r.id)) invIds.push(invId); });
+      const found = invIds.map(id => byIdAll.get(id)).filter((m): m is Move => !!m);
+      if (found.length) found.forEach(pushCard); else loose.push(r);
+    });
+    search = { cards, loose, hits };
+  }
+
   const Tile = ({ id, label, value, color, count }: { id: typeof filter; label: string; value: number; color: string; count: number }) => {
     const active = filter === id;
     return (
@@ -146,7 +170,7 @@ export default function InvoiceHistory({ session, client, year }: { session: odo
   };
   const RefundRow = ({ r, amount }: { r: Move; amount: number | null }) => (
     <button onClick={() => setOpenId(r.id)} className="press"
-      style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", padding: "6px 10px", borderRadius: 8, background: C.orangeSoft, border: "none", cursor: "pointer", fontFamily: "inherit", textAlign: "left", fontSize: 12 }}>
+      style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", padding: "6px 10px", borderRadius: 8, background: C.orangeSoft, border: search?.hits.has(r.id) ? `2px solid ${C.orange}` : "none", cursor: "pointer", fontFamily: "inherit", textAlign: "left", fontSize: 12 }}>
       <span style={{ fontWeight: 800, color: C.orange }}>Avoir</span>
       <span style={{ flex: 1, minWidth: 0, color: C.textSec, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
         {r.name} · {dmy(r.invoice_date)}{r.ref ? ` · ${r.ref}` : ""}
@@ -162,12 +186,13 @@ export default function InvoiceHistory({ session, client, year }: { session: odo
     const refs = links.get(m.id) || [];
     const late = m.amount_residual > 0.01 && m.invoice_date_due && new Date(`${m.invoice_date_due}T23:59:59`) < new Date();
     return (
-      <div style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 14, boxShadow: C.shadow, overflow: "hidden" }}>
+      <div style={{ background: C.white, border: search?.hits.has(m.id) ? `2px solid ${C.teal}` : `1px solid ${C.border}`, borderRadius: 14, boxShadow: C.shadow, overflow: "hidden" }}>
         <button onClick={() => setOpenId(m.id)}
           style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", padding: "12px 14px", background: "none", border: "none", cursor: "pointer", fontFamily: "inherit", textAlign: "left" }}>
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontSize: 13, fontWeight: 700, color: C.text }}>
               {m.name}
+              {m.invoice_date && !m.invoice_date.startsWith(String(year)) && <span style={{ marginLeft: 6, fontSize: 10.5, fontWeight: 700, color: C.muted }}>({m.invoice_date.slice(0, 4)})</span>}
               {refs.length > 0 && <span style={{ marginLeft: 8, fontSize: 10.5, fontWeight: 800, color: C.orange, background: C.orangeSoft, borderRadius: 5, padding: "1px 6px" }}>{refs.length} avoir{refs.length > 1 ? "s" : ""}</span>}
             </div>
             <div style={{ fontSize: 11, color: C.muted, marginTop: 2 }}>
@@ -193,11 +218,33 @@ export default function InvoiceHistory({ session, client, year }: { session: odo
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+      <div style={{ position: "relative" }}>
+        <input value={query} onChange={e => setQuery(e.target.value)} placeholder="Rechercher un n° de facture ou d'avoir…" inputMode="search"
+          style={{ width: "100%", boxSizing: "border-box", padding: "10px 34px 10px 34px", borderRadius: 12, border: `1.5px solid ${query ? C.teal : C.border}`, background: C.white, fontSize: 14, fontFamily: "inherit", color: C.text, outline: "none", boxShadow: C.shadow }} />
+        <span style={{ position: "absolute", left: 12, top: "50%", transform: "translateY(-50%)", color: C.muted, fontSize: 14, pointerEvents: "none" }}>⌕</span>
+        {query && <button onClick={() => setQuery("")} aria-label="Effacer"
+          style={{ position: "absolute", right: 8, top: "50%", transform: "translateY(-50%)", background: "none", border: "none", color: C.muted, fontSize: 18, cursor: "pointer", lineHeight: 1 }}>×</button>}
+      </div>
       <div style={{ display: "flex", gap: 8 }}>
         <Tile id="all" label="Facturé TTC" value={totals.inv} color={C.tealDark} count={invoices.length} />
         <Tile id="refunds" label="Avoirs" value={-totals.ref} color={C.orange} count={allRefunds.length} />
         <Tile id="due" label="Reste dû" value={totals.due} color={totals.due > 0.01 ? C.red : C.green} count={dueInvoices.length} />
       </div>
+      {search ? (
+        <div className="fade-in" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          <div style={{ fontSize: 12, color: C.textSec }}>
+            {search.hits.size ? <><strong>{search.hits.size}</strong> pièce{search.hits.size > 1 ? "s" : ""} trouvée{search.hits.size > 1 ? "s" : ""} en {year} — facture et avoirs liés affichés</>
+              : <>Aucune facture ni avoir « {query.trim()} » en {year}</>}
+          </div>
+          {search.cards.map(m => <InvoiceCard key={m.id} m={m} />)}
+          {search.loose.map(r => (
+            <div key={r.id}>
+              <RefundRow r={r} amount={null} />
+              <div style={{ fontSize: 10.5, color: C.muted, padding: "2px 10px" }}>{r.reversed_entry_id ? `avoir de ${r.reversed_entry_id[1]}` : "non rattaché à une facture"}</div>
+            </div>
+          ))}
+        </div>
+      ) : <>
       {filter !== "all" && (
         <div className="fade-in" style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, color: C.textSec }}>
           <span>Filtre : <strong>{filter === "refunds" ? "avoirs" : "factures non soldées"}</strong></span>
@@ -243,6 +290,7 @@ export default function InvoiceHistory({ session, client, year }: { session: odo
           </>
         )}
       </div>
+      </>}
 
       {openId != null && (
         <InvoiceDetailModal key={openId} session={session} moveId={openId} onClose={() => setOpenId(null)} onOpenMove={id => setOpenId(id)} />
