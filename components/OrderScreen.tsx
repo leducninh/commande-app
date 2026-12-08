@@ -14,6 +14,8 @@ import PerimesReportScreen from "@/components/PerimesReportScreen";
 import VisitPriority from "@/components/VisitPriority";
 import Dashboard from "@/components/Dashboard";
 import SignatureScreen from "@/components/SignatureScreen";
+import DocumentsScreen from "@/components/DocumentsScreen";
+import { lastDocumentUpdate, documentsSeenAt } from "@/lib/documents";
 import AgendaGlass from "@/components/AgendaGlass";
 import { resolveClientFamily, odooRecordUrl } from "@/lib/perimes";
 import InvoiceHistory from "@/components/InvoiceHistory";
@@ -854,6 +856,14 @@ export default function OrderScreen({ session, onBack, onToast, desktop }: Props
   // Semaine à ouvrir dans le planning quand on vient de l'agenda de l'accueil.
   const [planningDate, setPlanningDate] = useState<Date | null>(null);
   const [showDash, setShowDash] = useState(false);   // tableau de bord du commercial
+  const [showDocs, setShowDocs] = useState(false);   // Documents (Supports de Cycle…)
+  const [docsUnseen, setDocsUnseen] = useState(false);   // nouveau document depuis la dernière visite
+  useEffect(() => {
+    if (step !== "client" || showDocs) return;
+    let cancelled = false;
+    lastDocumentUpdate(session).then(last => { if (!cancelled) setDocsUnseen(!!last && last > (documentsSeenAt() || "")); }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [session, step, showDocs]);
   const [signScreen, setSignScreen] = useState<{ client?: any } | null>(null);   // Contrats & signatures
   // Bouton « Accueil » (components/HomeButton) de n'importe quel écran : ferme les
   // écrans ouverts par-dessus et revient à l'accueil, sans client (comme le ✕ du
@@ -1736,6 +1746,15 @@ export default function OrderScreen({ session, onBack, onToast, desktop }: Props
             <Icon name="sign" size={15} /> Signatures
           </button>
         )}
+        {/* Documents utiles (Supports de Cycle…), déposés dans Odoo (module wala_flow_documents) */}
+        {step === "client" && (
+          <button onClick={() => setShowDocs(true)}
+            style={{ position: "relative" as const, display: "flex", alignItems: "center", gap: 6, height: 36, padding: "0 14px", borderRadius: 10, background: C.bg, border: `1px solid ${C.border}`, cursor: "pointer", fontFamily: "inherit", fontSize: 13, fontWeight: 600, color: C.textSec }}>
+            <Icon name="file" size={15} /> Documents
+            {docsUnseen && <span aria-label="Nouveau document" style={{ position: "absolute" as const, top: -3, right: -3, width: 10, height: 10, borderRadius: "50%", background: "#f59e0b", border: "2px solid #fff" }} />}
+          </button>
+        )}
+        {showDocs && <DocumentsScreen session={session} onClose={() => setShowDocs(false)} />}
         {signScreen && <SignatureScreen session={session} client={signScreen.client} startNew={!!signScreen.client} onClose={() => setSignScreen(null)} onToast={onToast} />}
         {showDash && <Dashboard session={session} onClose={() => setShowDash(false)} onOpenClient={c => { setShowDash(false); selectClient(c); }} onToast={onToast} />}
 

@@ -6,6 +6,12 @@ export interface ChangelogEntry { date: string; items: string[] }
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    date: "2026-12-08",
+    items: [
+      "Nouveau : bouton « Documents » sur l'accueil. Tu y trouves le Support de Cycle en cours (un par cycle de 3 mois) mis en avant, les cycles précédents et les autres documents utiles — « Ouvrir » ou « Télécharger ». Les documents sont mis à jour dans Odoo ; tu reçois un e-mail à chaque nouveau document, et une pastille orange s'affiche sur le bouton tant que tu ne l'as pas ouvert.",
+    ],
+  },
+  {
     date: "2026-12-02",
     items: [
       "Contrats de la fiche client : s'ouvre sur « Signés » si le client a au moins un contrat signé, sinon sur « Envoyés » (plus sur « Tous »). Le filtre et la pastille « À signer » s'appellent désormais « Envoyés » / « Envoyé ».",
