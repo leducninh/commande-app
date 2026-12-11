@@ -362,7 +362,7 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
     if (!returns.length) { onToast("Aucun produit périmé saisi", "error"); return; }
     if (how !== "exchange" && exchanges.length
       && !window.confirm(`Les ${exchanges.length} produit(s) d'échange saisis ne seront pas repris ${how === "refund" ? "(avoir à la place de l'échange)" : "(échange à faire plus tard)"}. Continuer ?`)) return;
-    if (how === "refund" && !window.confirm(`Créer et VALIDER un avoir de ${fmt(returnsTotal)} pour ${client.name} ?`)) return;
+    if (how === "refund" && !window.confirm(`Créer un avoir de ${fmt(returnsTotal)} pour ${client.name} ? Il restera en brouillon dans Odoo.`)) return;
     setSubmitting(true);
     const localRef = perimes.newLocalRef();
     // Hors du try : le bloc catch doit pouvoir mettre CETTE saisie en file.
@@ -385,7 +385,7 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
         kind: how === "refund" ? "refund" : how === "later" ? "later" : "order", refundError: res.refundError });
       setLastInput(input);
       setReturns([]); setExchanges([]);
-      const doc = how === "refund" ? `Avoir ${res.orderName}${res.refundPosted ? " validé" : " (brouillon)"}` : `BC ${res.orderName}`;
+      const doc = how === "refund" ? `Avoir ${res.orderName} (brouillon)` : `BC ${res.orderName}`;
       onToast(res.pickingName ? `${doc} + transfert ${res.pickingName}` : `${doc} — transfert rebut en échec`,
         res.pickingName && !res.refundError ? "success" : "info");
       loadRecent(); loadPending();
@@ -490,13 +490,13 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
         {lastResult && (
           <div style={{ background: C.greenSoft, border: `1px solid ${C.green}55`, borderRadius: 12, padding: "12px 14px", marginBottom: 14 }}>
             <div style={{ fontSize: 13, fontWeight: 800, color: C.green, marginBottom: 4 }}>
-              {lastResult.kind === "refund" ? `Avoir ${lastResult.orderName} ${lastResult.refundError ? "créé en brouillon" : "créé et validé"}`
+              {lastResult.kind === "refund" ? `Avoir ${lastResult.orderName} créé en brouillon`
                 : lastResult.kind === "completed" ? `Échange ajouté au BC ${lastResult.orderName}`
                 : `BC ${lastResult.orderName} créé`}
             </div>
             <div style={{ fontSize: 11.5, color: C.textSec, lineHeight: 1.55 }}>
               {lastResult.kind === "refund"
-                ? <>Avoir client sur {client.name} (Odoo : Facturation → Avoirs, référence <strong>{lastResult.orderName}</strong>).</>
+                ? <>Avoir client <strong>en brouillon</strong> sur {client.name}, à valider dans Odoo (Facturation → Avoirs, référence <strong>{lastResult.orderName}</strong>).</>
                 : lastResult.kind === "later"
                 ? <>Reprise enregistrée, <strong>échange à faire</strong> : retrouve-la en haut de cet écran (« Échanges à faire ») pour ajouter les produits d&apos;échange.</>
                 : <>C&apos;est un <strong>devis</strong> sur {client.name}. Dans Odoo : Ventes → Devis, ou cherche la référence <strong>{lastResult.orderName}</strong>.</>}
@@ -828,7 +828,7 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
               : returns.length === 0 ? "Saisis un produit périmé"
               : "Créer le BC de retour →"}
           </button>
-          {/* Sans échange tout de suite : reprise enregistrée (échange plus tard) ou avoir validé. */}
+          {/* Sans échange tout de suite : reprise enregistrée (échange plus tard) ou avoir en brouillon. */}
           {returns.length > 0 && !sansReprise && (
             <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
               <button onClick={() => validate("later")} disabled={submitting}

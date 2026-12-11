@@ -1133,7 +1133,7 @@ export interface RepriseInput {
   freeType?: string;
   // exchange (défaut) : BC soldé à 0 € par l'échange ;
   // later : BC de reprise seule, étiquette « Échange à faire », échange complété plus tard ;
-  // refund : avoir client validé (pas de BC), montant = valeur de reprise.
+  // refund : avoir client en BROUILLON (pas de BC), montant = valeur de reprise.
   mode?: "exchange" | "later" | "refund";
 }
 
@@ -1143,7 +1143,7 @@ export interface RepriseResult {
   pickingName: string | null;
   stockError: string;
   kind?: "order" | "refund";
-  refundPosted?: boolean;      // avoir validé (sinon resté en brouillon : refundError)
+  refundPosted?: boolean;      // toujours false : l'avoir reste en brouillon (validé au service compta)
   refundError?: string;
 }
 
@@ -1224,7 +1224,8 @@ export async function submitReprise(
 }
 
 // ── Avoir financier (au lieu de l'échange) ───────────────────────────────────
-// Avoir client (account.move out_refund) VALIDÉ d'office : une ligne par produit
+// Avoir client (account.move out_refund) laissé en BROUILLON (validation par la
+// compta dans Odoo, décision du 11/12/2026) : une ligne par produit
 // repris, au prix payé avec le taux de reprise en remise (mêmes lignes que le BC).
 // Taxes et compte de produit : ceux de l'article, calculés par Odoo. Référence
 // = localRef (PERIM-…) : idempotence au rejeu, comme le BC.
@@ -1253,12 +1254,9 @@ async function submitRefund(session: odoo.OdooSession, input: RepriseInput): Pro
       }]),
     });
   }
-  let refundPosted = existing[0]?.state === "posted";
-  let refundError = "";
-  if (!refundPosted) {
-    try { await odoo.callMethod(session, "account.move", "action_post", [[id]]); refundPosted = true; }
-    catch (e: any) { if (odoo.isNetworkError(e)) throw e; refundError = String(e?.message || e).slice(0, 220); }
-  }
+  // Pas d'action_post : l'avoir reste en brouillon.
+  const refundPosted = existing[0]?.state === "posted";
+  const refundError = "";
   let name = String(id);
   try { const r = await odoo.searchRead(session, "account.move", [["id", "=", id]], ["name"], 1); if (r[0]?.name) name = String(r[0].name); } catch {}
 
