@@ -67,7 +67,7 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
   // ou refus Odoo. Ne JAMAIS avaler l'erreur en silence — sans ça, impossible de
   // distinguer « pas de résultat » de « la requête a planté ».
   const [lotNote, setLotNote] = useState("");
-  const [lastResult, setLastResult] = useState<{ orderName: string; pickingName: string | null; stockError: string } | null>(null);
+  const [lastResult, setLastResult] = useState<{ orderName: string; pickingName: string | null; stockError: string; kind?: "order" | "refund" | "later" | "completed"; refundError?: string } | null>(null);
   // Saisie de la dernière reprise : permet de relancer le seul transfert de rebut
   // s'il a échoué (submitReprise est idempotent, le BC n'est pas recréé).
   const [lastInput, setLastInput] = useState<perimes.RepriseInput | null>(null);
@@ -85,6 +85,12 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
     setRetrying(false);
   };
   const [recent, setRecent] = useState<any[]>([]);
+  // Reprises enregistrées « échange plus tard » : en attente d'échange.
+  const [pending, setPending] = useState<any[]>([]);
+  const loadPending = () => { perimes.pendingExchanges(session, client.id).then(setPending).catch(() => setPending([])); };
+  useEffect(() => { loadPending(); }, [client.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  // BC dont on complète l'échange (valeur reprise = −total du BC).
+  const [completing, setCompleting] = useState<{ id: number; name: string; value: number } | null>(null);
   // Historique déroulant : fermé par défaut, lignes de tous les BC chargées à l'ouverture.
   const [showHistory, setShowHistory] = useState(false);
   const [historyLines, setHistoryLines] = useState<Record<number, any[]> | null>(null);
@@ -129,9 +135,22 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
     .filter(l => (l.price_subtotal || 0) < 0 && !/^Ajustement reprise/i.test(l.name || ""))
     .reduce((s, l) => s + (l.price_subtotal || 0), 0);
 
-  const bareme = perimes.baremeFor(client);
-  const statut = perimes.statutLabel(client);
-  const sansReprise = bareme.taux === 0;
+  // Barème : Adhérent réseau (GC Bio : Marcel & Fils, SoBio…) s'il est au barème,
+  // sinon Statut client.
+  const [reseau, setReseau] = useState("");
+  useEffect(() => {
+    let cancelled = false;
+    perimes.loadAdherentReseau(session, client).then(r => { if (!cancelled) setReseau(r); }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [client.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const resolved = perimes.resolveBareme(client, reseau);
+  const bareme = resolved.bareme;
+  const statut = resolved.label;
+  const sansReprise = bareme.taux === 0 && !completing;
+  // Barème connu après coup (réseau lu dans Odoo) : on recalcule les lignes déjà saisies.
+  useEffect(() => {
+    setReturns(prev => prev.map(r => ({ ...r, unitPrice: perimes.reprisePrice(r.basePrice, bareme, r.source === "facture" ? "facture" : "catalogue") })));
+  }, [bareme.taux, bareme.rsf]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Type de gratuité « périmés » retrouvé par son libellé — jamais codé en dur,
   // la valeur technique diffère d'une instance à l'autre.
@@ -193,11 +212,22 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
         });
     } else { setLotHits([]); setLotNote(""); }
     try {
-      const r = await odoo.searchRead(session, "product.product",
-        ["&", ["sale_ok", "=", true], "|",
-          ["name", "ilike", text.trim()], ["default_code", "ilike", text.trim()]],
-        ["id", "name", "default_code", "lst_price", "product_tmpl_id"], 30, "name");
-      setResults(r.filter((p: any) => !perimes.isGermanFreebie(p)));
+      // Reprise : produits arrêtés (archivés / plus en vente) compris — un périmé
+      // peut être un article qui n'est plus au catalogue. Échange : vente seulement.
+      const t = text.trim();
+      const r = mode === "return"
+        ? await odoo.callMethod(session, "product.product", "search_read", [], {
+            domain: ["|", ["name", "ilike", t], ["default_code", "ilike", t]],
+            fields: ["id", "name", "default_code", "lst_price", "product_tmpl_id", "active"], limit: 60, order: "name",
+            context: { active_test: false } })
+        : await odoo.searchRead(session, "product.product",
+            ["&", ["sale_ok", "=", true], "|", ["name", "ilike", t], ["default_code", "ilike", t]],
+            ["id", "name", "default_code", "lst_price", "product_tmpl_id"], 30, "name");
+      // Articles de vente (référence 1…) d'abord, puis le reste (cabine, testeurs…) ;
+      // actifs avant arrêtés.
+      const rank = (p: any) => (/^1/.test(String(p.default_code || "")) ? 0 : 2) + (p.active === false ? 1 : 0);
+      setResults(r.filter((p: any) => !perimes.isGermanFreebie(p))
+        .sort((a: any, b: any) => rank(a) - rank(b) || String(a.name).localeCompare(String(b.name), "fr")).slice(0, 40));
     } catch {
       try { setResults((await sync.searchCachedProducts(text.trim(), 30)).filter(p => !perimes.isGermanFreebie(p))); }
       catch { setResults([]); }
@@ -240,7 +270,7 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
   const addFromLot = (h: perimes.LotHit) => {
     const known = h.netUnit != null;
     const base = known ? h.netUnit! : (h.product.lst_price || 0);
-    setReturns(prev => [...prev, {
+    setReturns(prev => [{
       product: h.product, qty: 1, lot: h.lot, lotId: h.lotId,
       deliveredQty: h.deliveredQty,
       basePrice: base,
@@ -250,7 +280,7 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
       orderName: known ? h.orderName : undefined,
       orderId: known ? h.orderId : undefined,
       suspicious: known && perimes.isPaidPriceSuspicious(base, h.product.lst_price || 0),
-    }]);
+    }, ...prev]);
     setQ(""); setResults([]); setLotHits([]); setLotNote("");
   };
 
@@ -259,8 +289,8 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
     if (as === "return") {
       setReturns(prev => prev.some(l => l.product.id === p.id)
         ? prev.map(l => l.product.id === p.id ? { ...l, qty: l.qty + 1 } : l)
-        : [...prev, { product: p, qty: 1, basePrice: price,
-            unitPrice: perimes.reprisePrice(price, bareme, "catalogue"), source: "catalogue" as const, lot: "" }]);
+        : [{ product: p, qty: 1, basePrice: price,
+            unitPrice: perimes.reprisePrice(price, bareme, "catalogue"), source: "catalogue" as const, lot: "" }, ...prev]);
     } else {
       // Prix au TARIF DU CLIENT, pas au catalogue : c'est celui qu'Odoo
       // facturera. Sans ça, le budget affiché diverge du BC réel (ex. tarif
@@ -269,17 +299,19 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
         applyPricelist(price, p.id, p.product_tmpl_id?.[0] || 0, priceItems as any, 1) * 100) / 100;
       setExchanges(prev => prev.some(l => l.product.id === p.id)
         ? prev.map(l => l.product.id === p.id ? { ...l, qty: l.qty + 1 } : l)
-        : [...prev, { product: p, qty: 1, unitPrice: clientPrice }]);
+        : [{ product: p, qty: 1, unitPrice: clientPrice }, ...prev]);
     }
     setQ(""); setResults([]); setLotHits([]); setLotNote("");
   };
 
-  const returnsTotal = perimes.returnsValue(returns);
+  const returnsTotal = completing ? completing.value : perimes.returnsValue(returns);
   const exchangesTotal = perimes.exchangesValue(exchanges);
   // BC toujours à 0 € : l'écart devient une remise supplémentaire sur les lignes
   // du côté le plus élevé (perimes.balancedLines). > 0 : remise sur la reprise ;
   // < 0 : remise sur l'échange. Les prix des articles restent les vrais prix.
-  const adjustment = perimes.balanceAdjustment(returns, exchanges);
+  const adjustment = completing
+    ? Math.round((completing.value - exchanges.reduce((s, l) => s + Math.round(l.qty * Math.round(l.unitPrice * 100) / 100 * 100) / 100, 0)) * 100) / 100
+    : perimes.balanceAdjustment(returns, exchanges);
 
   // Reliquat de reprise (reprise > échange) : produits de vente en stock dont le
   // prix client tient dans le reliquat, le plus proche en premier (ex. il reste
@@ -309,16 +341,36 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
     return () => { cancelled = true; clearTimeout(t); };
   }, [remaining, session]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const validate = async () => {
+  // Complète l'échange d'une reprise enregistrée plus tôt (« échanger plus tard »).
+  const completeExchange = async () => {
+    if (!completing || !exchanges.length) return;
+    setSubmitting(true);
+    try {
+      await perimes.completeExchange(session, completing.id, exchanges, perimeType);
+      setLastResult({ orderName: completing.name, pickingName: null, stockError: "", kind: "completed" });
+      onToast(`Échange ajouté au BC ${completing.name}`, "success");
+      setExchanges([]); setCompleting(null); setMode("return");
+      loadPending(); loadRecent();
+    } catch (e: any) {
+      onToast(odoo.isNetworkError(e) ? "Hors ligne : échange impossible pour l'instant" : `Refus Odoo : ${e?.message || "erreur inconnue"}`, "error");
+    }
+    setSubmitting(false);
+  };
+
+  const validate = async (how: "exchange" | "later" | "refund" = "exchange") => {
     if (sansReprise) { onToast("Statut sans droit à reprise", "error"); return; }
     if (!returns.length) { onToast("Aucun produit périmé saisi", "error"); return; }
+    if (how !== "exchange" && exchanges.length
+      && !window.confirm(`Les ${exchanges.length} produit(s) d'échange saisis ne seront pas repris ${how === "refund" ? "(avoir à la place de l'échange)" : "(échange à faire plus tard)"}. Continuer ?`)) return;
+    if (how === "refund" && !window.confirm(`Créer et VALIDER un avoir de ${fmt(returnsTotal)} pour ${client.name} ?`)) return;
     setSubmitting(true);
     const localRef = perimes.newLocalRef();
     // Hors du try : le bloc catch doit pouvoir mettre CETTE saisie en file.
     const input: perimes.RepriseInput = {
       clientId: client.id, clientName: client.name, clientRef: client.ref,
       pricelistId: client.property_product_pricelist?.[0] || false,
-      repName, localRef, returns, exchanges, freeType: perimeType,
+      repName, localRef, returns, exchanges: how === "exchange" ? exchanges : [], freeType: perimeType,
+      mode: how,
     };
     try {
       const service = await perimes.findRepriseService(session);
@@ -329,16 +381,14 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
       // Chemin UNIQUE, partagé avec le rejeu de la file hors ligne.
       const res = await perimes.submitReprise(session, input);
 
-      setLastResult({ orderName: res.orderName, pickingName: res.pickingName, stockError: res.stockError });
+      setLastResult({ orderName: res.orderName, pickingName: res.pickingName, stockError: res.stockError,
+        kind: how === "refund" ? "refund" : how === "later" ? "later" : "order", refundError: res.refundError });
       setLastInput(input);
       setReturns([]); setExchanges([]);
-      onToast(
-        res.pickingName
-          ? `BC ${res.orderName} + transfert ${res.pickingName}`
-          : `BC ${res.orderName} créé — transfert rebut en échec`,
-        res.pickingName ? "success" : "info",
-      );
-      loadRecent();
+      const doc = how === "refund" ? `Avoir ${res.orderName}${res.refundPosted ? " validé" : " (brouillon)"}` : `BC ${res.orderName}`;
+      onToast(res.pickingName ? `${doc} + transfert ${res.pickingName}` : `${doc} — transfert rebut en échec`,
+        res.pickingName && !res.refundError ? "success" : "info");
+      loadRecent(); loadPending();
     } catch (e: any) {
       // Erreur RÉSEAU → mise en file, rejouée au retour du réseau.
       // Erreur MÉTIER → surtout PAS de mise en file : Odoo a refusé, la rejouer
@@ -376,7 +426,7 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
         </div>
         <div style={{ fontSize: 12, color: C.muted, marginBottom: 12 }}>
           Rebut : <strong style={{ color: C.textSec }}>{locationLabel}</strong>
-          {statut && <> · Statut : <strong style={{ color: C.textSec }}>{statut}</strong> — reprise {Math.round(bareme.taux * 100)} %</>}
+          {statut && <> · {resolved.source === "reseau" ? "Réseau" : "Statut"} : <strong style={{ color: C.textSec }}>{statut}</strong> — reprise {Math.round(bareme.taux * 100)} %</>}
         </div>
 
         {/* Taux à 0 : soit Partenaire, soit un statut absent du barème. Dans les
@@ -385,13 +435,42 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
           <div style={{ background: C.redSoft, border: `1px solid ${C.red}44`, borderRadius: 12, padding: "11px 13px", marginBottom: 14, fontSize: 12.5, color: C.red, lineHeight: 1.5 }}>
             {statut
               ? <>Le statut <strong>{statut}</strong> ne donne pas droit à la reprise de périmés.</>
-              : <>Aucun statut client renseigné dans Odoo — impossible de déterminer le taux de reprise.</>}
+              : <>Ni Adhérent réseau ni Statut client au barème dans Odoo — impossible de déterminer le taux de reprise.</>}
+          </div>
+        )}
+
+        {/* Reprises enregistrées sans échange : à compléter */}
+        {pending.length > 0 && !completing && (
+          <div style={{ background: C.orangeSoft, border: `1px solid ${C.orange}44`, borderRadius: 12, padding: "10px 12px", marginBottom: 14 }}>
+            <div style={{ fontSize: 12.5, fontWeight: 800, color: C.orange, marginBottom: 6 }}>Échanges à faire ({pending.length})</div>
+            {pending.map(o => (
+              <div key={o.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "4px 0", fontSize: 12.5, color: C.textSec }}>
+                <OdooLink session={session} id={o.id} label={o.name} />
+                <span style={{ color: C.muted, fontSize: 11 }}>{String(o.date_order || "").slice(0, 10)}</span>
+                <span style={{ fontWeight: 700 }}>· reprise {fmt(-(o.amount_total || 0))}</span>
+                <button onClick={() => { setCompleting({ id: o.id, name: o.name, value: -(o.amount_total || 0) }); setMode("exchange"); setReturns([]); setExchanges([]); setQ(""); setResults([]); setLotHits([]); setLotNote(""); }}
+                  style={{ marginLeft: "auto", height: 32, padding: "0 12px", borderRadius: 9, border: "none", background: C.orange, color: "#fff", fontSize: 12, fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}>
+                  Faire l&apos;échange
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+        {completing && (
+          <div style={{ background: C.tealSoft, border: `1px solid ${C.teal}44`, borderRadius: 12, padding: "10px 12px", marginBottom: 14, display: "flex", alignItems: "center", gap: 10 }}>
+            <div style={{ flex: 1, fontSize: 12.5, color: C.textSec, lineHeight: 1.45 }}>
+              Échange de la reprise <strong>{completing.name}</strong> — {fmt(completing.value)} à échanger. Ajoute les produits ci-dessous.
+            </div>
+            <button onClick={() => { setCompleting(null); setExchanges([]); setMode("return"); }}
+              style={{ height: 32, padding: "0 12px", borderRadius: 9, border: `1px solid ${C.border}`, background: C.white, color: C.textSec, fontSize: 12, fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}>
+              Annuler
+            </button>
           </div>
         )}
 
         {/* Bascule reprise / échange */}
         <div style={{ display: "flex", gap: 6, marginBottom: 14, background: C.bg, borderRadius: 12, padding: 4 }}>
-          {([["return", `Périmés repris (${returns.length})`], ["exchange", `Échange (${exchanges.length})`]] as [Mode, string][]).map(([id, label]) => (
+          {(([["return", `Périmés repris (${returns.length})`], ["exchange", `Échange (${exchanges.length})`]] as [Mode, string][]).filter(([id]) => !completing || id === "exchange")).map(([id, label]) => (
             <button key={id} onClick={() => { setMode(id); setQ(""); setResults([]); setLotHits([]); setLotNote(""); }}
               style={{ flex: 1, padding: "9px 0", borderRadius: 9, border: "none", cursor: "pointer", fontFamily: "inherit", fontSize: 13, fontWeight: 700,
                 background: mode === id ? C.white : "transparent", color: mode === id ? C.tealDark : C.muted, boxShadow: mode === id ? C.shadow : "none" }}>
@@ -411,23 +490,36 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
         {lastResult && (
           <div style={{ background: C.greenSoft, border: `1px solid ${C.green}55`, borderRadius: 12, padding: "12px 14px", marginBottom: 14 }}>
             <div style={{ fontSize: 13, fontWeight: 800, color: C.green, marginBottom: 4 }}>
-              BC {lastResult.orderName} créé
+              {lastResult.kind === "refund" ? `Avoir ${lastResult.orderName} ${lastResult.refundError ? "créé en brouillon" : "créé et validé"}`
+                : lastResult.kind === "completed" ? `Échange ajouté au BC ${lastResult.orderName}`
+                : `BC ${lastResult.orderName} créé`}
             </div>
             <div style={{ fontSize: 11.5, color: C.textSec, lineHeight: 1.55 }}>
-              C&apos;est un <strong>devis</strong> sur {client.name}. Dans Odoo : Ventes → Devis, ou cherche
-              la référence <strong>{lastResult.orderName}</strong>.
+              {lastResult.kind === "refund"
+                ? <>Avoir client sur {client.name} (Odoo : Facturation → Avoirs, référence <strong>{lastResult.orderName}</strong>).</>
+                : lastResult.kind === "later"
+                ? <>Reprise enregistrée, <strong>échange à faire</strong> : retrouve-la en haut de cet écran (« Échanges à faire ») pour ajouter les produits d&apos;échange.</>
+                : <>C&apos;est un <strong>devis</strong> sur {client.name}. Dans Odoo : Ventes → Devis, ou cherche la référence <strong>{lastResult.orderName}</strong>.</>}
             </div>
-            {lastResult.pickingName ? (
+            {lastResult.refundError && (
+              <div style={{ fontSize: 11.5, color: C.orange, marginTop: 4, lineHeight: 1.5 }}>
+                Validation de l&apos;avoir refusée par Odoo : {lastResult.refundError}
+              </div>
+            )}
+            {lastResult.kind === "completed" ? null : lastResult.pickingName ? (
               <>
                 <div style={{ fontSize: 11.5, color: C.textSec, marginTop: 5 }}>
                   Transfert de rebut <strong>{lastResult.pickingName}</strong> → {locationLabel}
                   {!lastResult.stockError && " — validé"}
                 </div>
-                {lastResult.stockError && (
-                  <div style={{ fontSize: 11.5, color: C.orange, marginTop: 4, lineHeight: 1.5 }}>
-                    À terminer dans Odoo : {lastResult.stockError}
-                  </div>
-                )}
+                {lastResult.stockError && (/lot|s[ée]rie/i.test(lastResult.stockError)
+                  // N° de lot facultatif : le transfert attend simplement sa validation dans Odoo.
+                  ? <div style={{ fontSize: 11.5, color: C.muted, marginTop: 4, lineHeight: 1.5 }}>
+                      Transfert à valider dans Odoo (n° de lot non renseigné) — rien à faire de ton côté.
+                    </div>
+                  : <div style={{ fontSize: 11.5, color: C.orange, marginTop: 4, lineHeight: 1.5 }}>
+                      À terminer dans Odoo : {lastResult.stockError}
+                    </div>)}
               </>
             ) : (
               <>
@@ -718,7 +810,15 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
             </div>
           )}
 
-          <button onClick={validate} disabled={submitting || returns.length === 0 || sansReprise}
+          {completing ? (
+            <button onClick={completeExchange} disabled={submitting || exchanges.length === 0}
+              style={{ width: "100%", marginTop: 12, padding: "13px 0", borderRadius: 999, border: "none", fontSize: 14, fontWeight: 800, fontFamily: "inherit",
+                background: exchanges.length === 0 ? "rgba(255,255,255,0.12)" : "#2dd4bf", color: exchanges.length === 0 ? "rgba(255,255,255,0.4)" : "#0f172a",
+                cursor: exchanges.length === 0 ? "default" : "pointer" }}>
+              {submitting ? "Enregistrement…" : exchanges.length === 0 ? "Ajoute les produits d'échange" : `Ajouter l'échange au BC ${completing.name} →`}
+            </button>
+          ) : <>
+          <button onClick={() => validate("exchange")} disabled={submitting || returns.length === 0 || sansReprise}
             style={{ width: "100%", marginTop: 12, padding: "13px 0", borderRadius: 999, border: "none", fontSize: 14, fontWeight: 800, fontFamily: "inherit",
               background: (returns.length === 0 || sansReprise) ? "rgba(255,255,255,0.12)" : "#2dd4bf",
               color: (returns.length === 0 || sansReprise) ? "rgba(255,255,255,0.4)" : "#0f172a",
@@ -728,6 +828,20 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
               : returns.length === 0 ? "Saisis un produit périmé"
               : "Créer le BC de retour →"}
           </button>
+          {/* Sans échange tout de suite : reprise enregistrée (échange plus tard) ou avoir validé. */}
+          {returns.length > 0 && !sansReprise && (
+            <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+              <button onClick={() => validate("later")} disabled={submitting}
+                style={{ flex: 1, padding: "10px 0", borderRadius: 999, border: "1px solid rgba(255,255,255,0.25)", background: "transparent", color: "#fff", fontSize: 12.5, fontWeight: 700, fontFamily: "inherit", cursor: "pointer" }}>
+                Enregistrer, échanger plus tard
+              </button>
+              <button onClick={() => validate("refund")} disabled={submitting}
+                style={{ flex: 1, padding: "10px 0", borderRadius: 999, border: "1px solid rgba(251,146,60,0.6)", background: "transparent", color: "#fdba74", fontSize: 12.5, fontWeight: 700, fontFamily: "inherit", cursor: "pointer" }}>
+                Avoir ({fmt(returnsTotal)})
+              </button>
+            </div>
+          )}
+          </>}
           {!perimeType && exchanges.length > 0 && (
             <div style={{ fontSize: 10, color: "rgba(255,255,255,0.45)", textAlign: "center" as const, marginTop: 7 }}>
               Type de gratuité « périmés » absent d&apos;Odoo — lignes d&apos;échange créées sans type

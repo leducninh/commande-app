@@ -198,3 +198,21 @@ export async function templateLineMeta(session: odoo.OdooSession): Promise<Templ
   _tlmeta = out;
   return out;
 }
+
+// « Source » de la commande (sale.order.source_id → utm.source : Délégué(e),
+// Service client, Email - BDC Client…). Liste gardée sur l'appareil (hors ligne).
+const LS_SOURCES = "wms_order_sources";
+let _sources: { id: number; name: string }[] | null = null;
+export async function sourceOptions(session: odoo.OdooSession): Promise<{ id: number; name: string }[]> {
+  if (_sources) return _sources;
+  try {
+    const rows = await odoo.searchRead(session, "utm.source", [], ["id", "name"], 300, "name");
+    const list: { id: number; name: string }[] = rows.map((r: any) => ({ id: r.id, name: String(r.name || "") })).filter((r: { name: string }) => r.name.trim());
+    _sources = list;
+    try { localStorage.setItem(LS_SOURCES, JSON.stringify(list)); } catch {}
+    return list;
+  } catch (e) {
+    try { const c = JSON.parse(localStorage.getItem(LS_SOURCES) || "null"); if (c) return c; } catch {}
+    throw e;
+  }
+}

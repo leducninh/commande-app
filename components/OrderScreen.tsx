@@ -22,7 +22,7 @@ import InvoiceHistory from "@/components/InvoiceHistory";
 import { GLASS, GLASS_PILL } from "@/components/glass";
 import { saleStep, snapQty, optionalProductFields, ppcOf } from "@/lib/productFields";
 import { deliveredMoves, type DeliveredRow } from "@/lib/rdvPrep";
-import { orderMeta, isMea, isImplantation, offerNames, offerOptions, offerNamesByIds, templateMeta, templateLineMeta, type OrderMeta } from "@/lib/orderOffers";
+import { orderMeta, sourceOptions, isMea, isImplantation, offerNames, offerOptions, offerNamesByIds, templateMeta, templateLineMeta, type OrderMeta } from "@/lib/orderOffers";
 import { loadBlockingTags, clientBlockingTags, loadClosedDayTags, clientClosedWeekdays, type BlockingTag, type ClosedDayTag } from "@/lib/clientFlags";
 import { planShipping, toOdooDate, toOdooDatetime, isDirectLogistics, type ShippingPlan } from "@/lib/delivery";
 import { onIncomingFile } from "@/lib/incomingFile";
@@ -422,6 +422,8 @@ interface Draft {
   // d'expédition choisie, remises Odoo retirées à la main, commande portail en
   // cours de modification (sans elle, la reprise créait un 2e devis), bon chargé.
   orderType?: string | number | "";
+  clientRef?: string;           // « Référence client » (n° de commande du client)
+  orderSource?: number | "";    // « Source » (utm.source)
   wantedExpedition?: string | null;
   removedPromoIds?: number[];
   editOrder?: any;
@@ -695,6 +697,9 @@ export default function OrderScreen({ session, onBack, onToast, desktop }: Props
   const [groupDiscounts, setGroupDiscounts] = useState<Record<string, number>>({});
   // « Type de commande » et « Offres commandées » saisis dans l'app (champs Odoo).
   const [orderType, setOrderType] = useState<string | number | "">("");
+  // « Référence client » (client_order_ref) et « Source » (source_id) saisies dans l'app.
+  const [clientRef, setClientRef] = useState("");
+  const [orderSource, setOrderSource] = useState<number | "">("");
   const [offerIds, setOfferIds] = useState<number[]>([]);
   // Offres des articles du panier (champ « Offre produit » de l'article) :
   // ajoutées d'office aux « Offres commandées ».
@@ -1018,6 +1023,7 @@ export default function OrderScreen({ session, onBack, onToast, desktop }: Props
     setEventDiscount(0);
     setGroupDiscounts({});
     setOrderType("");
+    setClientRef(""); setOrderSource("");
     setOfferIds([]);
     setTemplateInfo({});
     manuallyRemovedRef.current.clear(); // nouvelle commande → réinitialise les retraits manuels
@@ -1050,6 +1056,7 @@ export default function OrderScreen({ session, onBack, onToast, desktop }: Props
     setGiftItems(res.gifts.map(g => ({ product: g.product, qty: g.qty, type: giftType, highlight: "green", fullDiscountPrice: g.unitPrice, afterProductId: g.product.id })));
     setNote(res.note);
     setImportMeta(res.meta);
+    setClientRef(res.meta?.clientRef || "");
   };
 
   // Sauvegarde auto du brouillon du client courant dès que le panier ou la note change —
@@ -1061,12 +1068,12 @@ export default function OrderScreen({ session, onBack, onToast, desktop }: Props
     if (client && Object.keys(cart).length > 0) {
       saveDraftForClient(client.id, {
         client, cart, note, savedAt: Date.now(), templateInfo, offerIds, giftItems, eventDiscount, groupDiscounts,
-        orderType, wantedExpedition: wantedExpedition ? wantedExpedition.toISOString() : null,
+        orderType, clientRef, orderSource, wantedExpedition: wantedExpedition ? wantedExpedition.toISOString() : null,
         removedPromoIds: Array.from(manuallyRemovedRef.current), editOrder, importMeta,
       });
       refreshPendingDrafts();
     }
-  }, [cart, client, note, templateInfo, offerIds, giftItems, eventDiscount, groupDiscounts, orderType, wantedExpedition, appliedPromos, editOrder, importMeta, refreshPendingDrafts, submitting, done]);
+  }, [cart, client, note, templateInfo, offerIds, giftItems, eventDiscount, groupDiscounts, orderType, clientRef, orderSource, wantedExpedition, appliedPromos, editOrder, importMeta, refreshPendingDrafts, submitting, done]);
 
   // Remet TOUT l'état de la commande depuis un brouillon (reprise).
   const restoreExpRef = useRef<{ clientId: number; date: Date | null } | null>(null);
@@ -1075,6 +1082,7 @@ export default function OrderScreen({ session, onBack, onToast, desktop }: Props
     setTemplateInfo(d.templateInfo || {}); setOfferIds(d.offerIds || []);
     setGiftItems(d.giftItems || []); setEventDiscount([10, 15].includes(d.eventDiscount || 0) ? d.eventDiscount! : 0); setGroupDiscounts(d.groupDiscounts || {});
     setOrderType(d.orderType ?? "");
+    setClientRef(d.clientRef || ""); setOrderSource(d.orderSource ?? "");
     const exp = d.wantedExpedition ? new Date(d.wantedExpedition) : null;
     const date = exp && !isNaN(exp.getTime()) ? exp : null;
     restoreExpRef.current = { clientId: d.client?.id, date };
@@ -1219,6 +1227,9 @@ export default function OrderScreen({ session, onBack, onToast, desktop }: Props
       const metaVals: any = {};
       const m = await orderMeta(session).catch(() => null);
       if (m?.typeField && orderType !== "") metaVals[m.typeField] = orderType;
+      // Référence client et Source saisies (priment sur celles d'un bon importé).
+      if (clientRef.trim()) metaVals.client_order_ref = clientRef.trim();
+      if (orderSource !== "") metaVals.source_id = orderSource;
       // Code offre des MEA du panier (ex. SERUM26) → champ « Note interne » de la commande.
       const offerCodes = Array.from(new Set(Object.entries(templateInfo)
         .filter(([g, t]) => t.code && Object.values(cart).some(i => i.group === g)).map(([, t]) => String(t.code))));
@@ -2010,7 +2021,7 @@ export default function OrderScreen({ session, onBack, onToast, desktop }: Props
           minShipDate={!directLogistics && offerShipDate ? shippingPlan?.expedition ?? null : null}
           onAddNote={addNote} onNoteText={setNoteText}
           groupDiscounts={groupDiscounts} setGroupDiscounts={setGroupDiscounts}
-          orderType={orderType} setOrderType={setOrderType} offerIds={offerIds} setOfferIds={setOfferIds} autoOffers={autoOffers}
+          orderType={orderType} setOrderType={setOrderType} clientRef={clientRef} setClientRef={setClientRef} orderSource={orderSource} setOrderSource={setOrderSource} offerIds={offerIds} setOfferIds={setOfferIds} autoOffers={autoOffers}
           onTemplateApplied={(name, info) => setTemplateInfo(prev => ({ ...prev, [name]: info }))}
           onRenameGroup={(from, to) => {
             // Variante de MEA changée : les lignes (et réglages) du groupe suivent le nouveau nom.
@@ -3955,12 +3966,14 @@ function ClientHistory({ session, client }: { session: odoo.OdooSession; client:
 // ═══════════════════════════════════════════════════════════════════════════
 // Vue liste du panier : largeurs des colonnes, partagées par l'en-tête et les lignes.
 const LV = { code: 66, ean: 104, qty: 100, brut: 66, remise: 54, net: 66, total: 74, x: 30 };
-function CatalogStep({ session, loyaltyPrograms, cart, onQtyChange, freeItems, onValidate, submitting, note, setNote, client, priceItems, onToast, appliedPromos, giftItems, setGiftItems, freeTypes, eventDiscount, setEventDiscount, shipping, minShipDate, onChangeExpedition, onAddNote, onNoteText, groupDiscounts, setGroupDiscounts, orderType, setOrderType, offerIds, setOfferIds, autoOffers, onTemplateApplied, onRenameGroup, onClearCart, pendingQuote, onPendingQuoteDone }: {
+function CatalogStep({ session, loyaltyPrograms, cart, onQtyChange, freeItems, onValidate, submitting, note, setNote, client, priceItems, onToast, appliedPromos, giftItems, setGiftItems, freeTypes, eventDiscount, setEventDiscount, shipping, minShipDate, onChangeExpedition, onAddNote, onNoteText, groupDiscounts, setGroupDiscounts, orderType, setOrderType, clientRef, setClientRef, orderSource, setOrderSource, offerIds, setOfferIds, autoOffers, onTemplateApplied, onRenameGroup, onClearCart, pendingQuote, onPendingQuoteDone }: {
   loyaltyPrograms: loyalty.LoyaltyProgram[];
   onAddNote: (text: string, kind?: "line_note" | "line_section", group?: string) => void;
   onNoteText: (id: number, text: string) => void;
   groupDiscounts: Record<string, number>; setGroupDiscounts: React.Dispatch<React.SetStateAction<Record<string, number>>>;
   orderType: string | number | ""; setOrderType: (v: string | number | "") => void;
+  clientRef: string; setClientRef: (v: string) => void;
+  orderSource: number | ""; setOrderSource: (v: number | "") => void;
   offerIds: number[]; setOfferIds: React.Dispatch<React.SetStateAction<number[]>>;
   autoOffers: { id: number; name: string }[];
   pendingQuote?: { templateId: number; qtys: Record<number, number> } | null;   // proposition du RDV à charger
@@ -4054,7 +4067,9 @@ function CatalogStep({ session, loyaltyPrograms, cart, onQtyChange, freeItems, o
   const [offers, setOffers] = useState<{ id: number; name: string }[]>([]);
   useEffect(() => {
     orderMeta(session).then(async m => { setMeta(m); setOffers(await offerOptions(session, m)); }).catch(() => {});
+    sourceOptions(session).then(setSources).catch(() => {});
   }, [session]);
+  const [sources, setSources] = useState<{ id: number; name: string }[]>([]);
   // Offres sans nom cochées par erreur (ancienne règle de rapprochement) : retirées.
   useEffect(() => {
     const bad = offerIds.filter(id => offers.some(o => o.id === id && squash(o.name).length < 4));
@@ -5589,6 +5604,8 @@ function CatalogStep({ session, loyaltyPrograms, cart, onQtyChange, freeItems, o
                   shipping ? `Expé. ${shipping.expedition.toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit" })}`
                     : minShipDate && `Expé. à partir du ${minShipDate.toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit" })}`,
                   meta?.typeField && (meta.typeOptions.find(o => o.value === orderType)?.label || "Type ?"),
+                  orderSource !== "" && sources.find(o => o.id === orderSource)?.name,
+                  clientRef.trim() && `Réf. ${clientRef.trim()}`,
                   allOffers.length > 0 && `${allOffers.length} offre${allOffers.length > 1 ? "s" : ""}`,
                   note.trim() && "Note",
                   shippingFee && `+${fmtPrice(SHIPPING_FEE_HT)} port`,
@@ -5596,6 +5613,29 @@ function CatalogStep({ session, loyaltyPrograms, cart, onQtyChange, freeItems, o
               </span>
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" style={{ flexShrink: 0, transform: recapOpen ? "rotate(180deg)" : "none", transition: "transform 0.2s" }}><path d="M6 15l6-6 6 6"/></svg>
             </button>
+            {/* Type de commande, Source, Référence client : toujours visibles (sauf vue liste repliée). */}
+            {!slim && (
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 6, marginBottom: 10 }}>
+                {meta?.typeField && (
+                  <select value={String(orderType)} title="Type de commande"
+                    onChange={e => { const o = meta.typeOptions.find(x => String(x.value) === e.target.value); setOrderType(o ? o.value : ""); }}
+                    style={{ width: "100%", height: 34, padding: "0 8px", borderRadius: 10, border: `1px solid ${orderType === "" ? "rgba(251,146,60,0.6)" : "rgba(255,255,255,0.12)"}`, background: "rgba(255,255,255,0.06)", color: "#fff", fontSize: 12, fontFamily: "inherit", colorScheme: "dark" as const }}>
+                    <option value="">Type de commande…</option>
+                    {meta.typeOptions.map(o => <option key={String(o.value)} value={String(o.value)}>{o.label}</option>)}
+                  </select>
+                )}
+                {sources.length > 0 && (
+                  <select value={String(orderSource)} title="Source"
+                    onChange={e => setOrderSource(e.target.value ? Number(e.target.value) : "")}
+                    style={{ width: "100%", height: 34, padding: "0 8px", borderRadius: 10, border: "1px solid rgba(255,255,255,0.12)", background: "rgba(255,255,255,0.06)", color: "#fff", fontSize: 12, fontFamily: "inherit", colorScheme: "dark" as const }}>
+                    <option value="">Source…</option>
+                    {sources.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
+                  </select>
+                )}
+                <input value={clientRef} onChange={e => setClientRef(e.target.value)} placeholder="Référence client (n° de cde)" title="Référence client : n° de commande du client"
+                  style={{ width: "100%", boxSizing: "border-box" as const, height: 34, padding: "0 10px", borderRadius: 10, border: "1px solid rgba(255,255,255,0.12)", background: "rgba(255,255,255,0.06)", color: "#fff", fontSize: 12, fontFamily: "inherit", outline: "none" }} />
+              </div>
+            )}
             {recapOpen && <div className="reveal">
             {!shipping && minShipDate && (
               <div style={{ marginBottom: 10, padding: "9px 10px", borderRadius: 10, background: "rgba(45,212,191,0.12)", color: "#5eead4", fontSize: 11.5, fontWeight: 700 }}>
@@ -5629,16 +5669,8 @@ function CatalogStep({ session, loyaltyPrograms, cart, onQtyChange, freeItems, o
                 </div>
               );
             })()}
-            {(meta?.typeField || (meta?.offersField && offers.length > 0)) && (
+            {(meta?.offersField && offers.length > 0) && (
               <div style={{ marginBottom: 10, display: "flex", flexDirection: "column" as const, gap: 6 }}>
-                {meta?.typeField && (
-                  <select value={String(orderType)} title="Type de commande"
-                    onChange={e => { const o = meta.typeOptions.find(x => String(x.value) === e.target.value); setOrderType(o ? o.value : ""); }}
-                    style={{ width: "100%", height: 34, padding: "0 8px", borderRadius: 10, border: "1px solid rgba(255,255,255,0.12)", background: "rgba(255,255,255,0.06)", color: "#fff", fontSize: 12, fontFamily: "inherit", colorScheme: "dark" as const }}>
-                    <option value="">Type de commande…</option>
-                    {meta.typeOptions.map(o => <option key={String(o.value)} value={String(o.value)}>{o.label}</option>)}
-                  </select>
-                )}
                 {meta?.offersField && (offers.length > 0 || autoOffers.length > 0) && (
                   <div style={{ display: "flex", flexWrap: "wrap" as const, gap: 5, alignItems: "center" }}>
                     {/* Offres des articles du panier : automatiques, sans croix */}

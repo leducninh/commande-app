@@ -6,6 +6,17 @@ export interface ChangelogEntry { date: string; items: string[] }
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    date: "2026-12-11",
+    items: [
+      "Retour périmés : pour les clients d'un réseau (Marcel & Fils, SoBio, Bio c'Bon, LCB…), le taux de reprise est lu sur l'« Adhérent réseau » de la fiche (ou de la maison mère) ; sinon sur le Statut client, comme avant. L'en-tête indique « Réseau : … » ou « Statut : … ».",
+      "Retour périmés : la recherche propose aussi les produits arrêtés (archivés ou plus en vente) ; les articles de vente (réf. 1…) s'affichent avant les produits cabine. Les articles ajoutés arrivent en HAUT de la liste.",
+      "Retour périmés : nouveau bouton « Enregistrer, échanger plus tard » — le BC de reprise et le transfert de rebut sont créés tout de suite (étiquette « Échange à faire ») ; l'échange se fait plus tard depuis le bandeau « Échanges à faire » de l'écran (bouton « Faire l'échange »).",
+      "Retour périmés : nouveau bouton « Avoir » — au lieu d'un échange, un avoir client de la valeur reprise est créé et validé automatiquement dans Odoo (+ transfert de rebut).",
+      "Retour périmés : le BC de reprise n'a plus l'étiquette « Validé DC » d'office. N° de lot non renseigné : le transfert reste simplement à valider dans Odoo, sans message d'erreur.",
+      "Prise de commande : « Type de commande », « Source » (Délégué(e), Service client…) et « Référence client » (n° de commande du client) sont toujours visibles au-dessus du total.",
+    ],
+  },
+  {
     date: "2026-12-08",
     items: [
       "Nouveau : bouton « Documents » sur l'accueil. Tu y trouves le Support de Cycle en cours (un par cycle de 3 mois) mis en avant, les cycles précédents et les autres documents utiles — « Ouvrir » ou « Télécharger ». Les documents sont mis à jour dans Odoo ; tu reçois un e-mail à chaque nouveau document, et une pastille orange s'affiche sur le bouton tant que tu ne l'as pas ouvert.",

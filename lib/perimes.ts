@@ -91,6 +91,48 @@ export function baremeFor(client: any): Bareme {
   return BAREME_BY_STATUT[statutKey(client)] || BAREME_INCONNU;
 }
 
+// ── Adhérent réseau (GC Bio : Marcel & Fils, SoBio, Bio c'Bon, LCB…) ─────────
+// Pour les clients d'un réseau, le barème se lit sur res.partner.x_adherent_reseau_id
+// (et non sur le Statut client). Le libellé est comparé souplement : accents,
+// casse, « & » / « et », espaces, et nom du réseau contenu dans le libellé
+// (« GC Bio - Marcel et Fils » → marcelfils).
+export function reseauKey(label: string): string {
+  return label.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+    .replace(/\bet\b/g, " ").replace(/[^a-z0-9]/g, "");
+}
+export function baremeForReseau(label: string): Bareme | null {
+  const k = reseauKey(label);
+  if (!k) return null;
+  if (BAREME_BY_STATUT[k]) return BAREME_BY_STATUT[k];
+  // Nom du réseau contenu dans le libellé : la clé la plus longue gagne.
+  const hit = Object.keys(BAREME_BY_STATUT).filter(b => b.length >= 3 && k.includes(b)).sort((a, b) => b.length - a.length)[0];
+  return hit ? BAREME_BY_STATUT[hit] : null;
+}
+
+// Adhérent réseau du client (sinon de sa maison mère). Gardé sur l'appareil
+// pour l'usage hors ligne. "" = aucun réseau.
+export async function loadAdherentReseau(session: odoo.OdooSession, client: any): Promise<string> {
+  const key = `perime_reseau_${client.id}`;
+  try {
+    const ids = [client.id, ...(Array.isArray(client.parent_id) && client.parent_id[0] ? [client.parent_id[0]] : [])];
+    const rows = await odoo.searchRead(session, "res.partner", [["id", "in", ids]], ["x_adherent_reseau_id"], 0);
+    const label = (id: number) => { const v = rows.find((r: any) => r.id === id)?.x_adherent_reseau_id; return Array.isArray(v) ? String(v[1] || "") : ""; };
+    const out = label(client.id) || (ids[1] ? label(ids[1]) : "");
+    try { localStorage.setItem(key, out); } catch {}
+    return out;
+  } catch (e) {
+    if (odoo.isNetworkError(e)) { try { return localStorage.getItem(key) || ""; } catch {} }
+    return "";
+  }
+}
+
+// Barème retenu : celui de l'Adhérent réseau s'il est au barème, sinon le Statut client.
+export function resolveBareme(client: any, reseau: string): { bareme: Bareme; source: "reseau" | "statut"; label: string } {
+  const r = reseau ? baremeForReseau(reseau) : null;
+  if (r) return { bareme: r, source: "reseau", label: reseau };
+  return { bareme: baremeFor(client), source: "statut", label: statutLabel(client) };
+}
+
 // Valeur de reprise unitaire.
 //
 // `source` compte : quand le prix vient d'une facture, il est DÉJÀ net de la
@@ -967,17 +1009,18 @@ export function buildExchangeOrderPayload(opts: {
   returns: PerimeLine[]; exchanges: ExchangeLine[];
   repName: string; localRef: string; freeType?: string; tagIds?: number[];
   serviceProductId?: number;   // article de service portant la reprise
+  later?: boolean;             // « échanger plus tard » : reprise seule, non soldée
 }): any {
   const noteLines = opts.returns.map(
     r => `• ${r.product.name}${r.lot ? ` (lot ${r.lot})` : ""} × ${r.qty}`);
-  const lines = balancedLines(opts.returns, opts.exchanges);
+  const lines = opts.later ? { returns: returnBals(opts.returns), exchanges: [] as Bal<ExchangeLine>[] } : balancedLines(opts.returns, opts.exchanges);
   return {
     partner_id: opts.clientId,
     state: "draft",
     ...(opts.pricelistId ? { pricelist_id: opts.pricelistId } : {}),
     client_order_ref: opts.localRef,
     ...(opts.tagIds && opts.tagIds.length ? { tag_ids: [[6, 0, opts.tagIds]] } : {}),
-    note: [`Retour périmés — ${opts.repName}`, ...noteLines].join("\n"),
+    note: [`Retour périmés — ${opts.repName}`, ...(opts.later ? ["ÉCHANGE À FAIRE : la valeur reprise reste due au client (à compléter depuis Flow, Retour périmés)."] : []), ...noteLines].join("\n"),
     order_line: [
       // Repris : ligne négative = la réduction accordée au client, au PRIX PAYÉ ;
       // le taux de reprise (ex. 80 %) est porté par la remise de la ligne.
@@ -1021,12 +1064,18 @@ const r2 = (n: number) => Math.round(n * 100) / 100;
 const subtotal = (b: Bal<any>) => r2(b.qty * b.price * (1 - b.discount / 100));
 const sumOf = (bs: Bal<any>[]) => r2(bs.reduce((s, b) => s + subtotal(b), 0));
 
-export function balancedLines(returns: PerimeLine[], exchanges: ExchangeLine[]) {
-  const ret: Bal<PerimeLine>[] = returns.map(r => {
+// Lignes reprises SANS équilibrage : prix payé + remise = taux de reprise.
+// (« Échanger plus tard » et « Avoir » : la valeur de reprise reste due au client.)
+export function returnBals(returns: PerimeLine[]): Bal<PerimeLine>[] {
+  return returns.map(r => {
     const price = r2(r.basePrice > 0 ? r.basePrice : r.unitPrice);
     const discount = price > 0 ? r2(Math.min(100, Math.max(0, (1 - r.unitPrice / price) * 100))) : 0;
     return { line: r, qty: Math.abs(r.qty), price, discount };
   });
+}
+
+export function balancedLines(returns: PerimeLine[], exchanges: ExchangeLine[]) {
+  const ret: Bal<PerimeLine>[] = returnBals(returns);
   const exc: Bal<ExchangeLine>[] = exchanges.map(e => ({ line: e, qty: e.qty, price: r2(e.unitPrice), discount: 0 }));
 
   const R = sumOf(ret), E = sumOf(exc);
@@ -1081,6 +1130,10 @@ export interface RepriseInput {
   returns: PerimeLine[];
   exchanges: ExchangeLine[];
   freeType?: string;
+  // exchange (défaut) : BC soldé à 0 € par l'échange ;
+  // later : BC de reprise seule, étiquette « Échange à faire », échange complété plus tard ;
+  // refund : avoir client validé (pas de BC), montant = valeur de reprise.
+  mode?: "exchange" | "later" | "refund";
 }
 
 export interface RepriseResult {
@@ -1088,12 +1141,16 @@ export interface RepriseResult {
   orderName: string;
   pickingName: string | null;
   stockError: string;
+  kind?: "order" | "refund";
+  refundPosted?: boolean;      // avoir validé (sinon resté en brouillon : refundError)
+  refundError?: string;
 }
 
 export async function submitReprise(
   session: odoo.OdooSession,
   input: RepriseInput,
 ): Promise<RepriseResult> {
+  if (input.mode === "refund") return submitRefund(session, input);
   // Idempotence : si ce localRef a déjà produit un BC, on ne recrée rien. C'est
   // ce qui rend le rejeu sûr après une coupure réseau en plein envoi.
   const existing = await odoo.searchRead(session, "sale.order",
@@ -1108,16 +1165,19 @@ export async function submitReprise(
   } else {
     const service = await findRepriseService(session);
     const tags = await getPerimeTagIds(session);
+    const later = input.mode === "later";
+    const laterTag = later ? await laterTagId(session) : null;
     const payload = buildExchangeOrderPayload({
       clientId: input.clientId,
       pricelistId: input.pricelistId,
       returns: input.returns,
-      exchanges: input.exchanges,
+      exchanges: later ? [] : input.exchanges,
       repName: input.repName,
       localRef: input.localRef,
       freeType: input.freeType,
-      tagIds: tags.ids,
+      tagIds: [...tags.ids, ...(laterTag ? [laterTag] : [])],
       serviceProductId: service?.id,
+      later,
     });
     orderId = await odoo.create(session, "sale.order", payload);
     orderName = String(orderId);
@@ -1157,7 +1217,108 @@ export async function submitReprise(
     }
   } catch {}
 
-  return { orderId, orderName, pickingName: r.name, stockError: r.warning || "" };
+  return { orderId, orderName, pickingName: r.name, stockError: r.warning || "", kind: "order" };
+}
+
+// ── Avoir financier (au lieu de l'échange) ───────────────────────────────────
+// Avoir client (account.move out_refund) VALIDÉ d'office : une ligne par produit
+// repris, au prix payé avec le taux de reprise en remise (mêmes lignes que le BC).
+// Taxes et compte de produit : ceux de l'article, calculés par Odoo. Référence
+// = localRef (PERIM-…) : idempotence au rejeu, comme le BC.
+async function submitRefund(session: odoo.OdooSession, input: RepriseInput): Promise<RepriseResult> {
+  const existing = await odoo.searchRead(session, "account.move",
+    [["move_type", "=", "out_refund"], ["ref", "=", input.localRef]], ["id", "name", "state"], 1);
+  let id: number;
+  if (existing.length) id = existing[0].id;
+  else {
+    const service = await findRepriseService(session);
+    id = await odoo.create(session, "account.move", {
+      move_type: "out_refund",
+      partner_id: input.clientId,
+      ref: input.localRef,
+      invoice_origin: `Reprise périmés — ${input.repName}`,
+      narration: [`Avoir reprise de périmés — ${input.repName}`,
+        ...input.returns.map(r => `• ${r.product.name}${r.lot ? ` (lot ${r.lot})` : ""} × ${r.qty}`)].join("\n"),
+      invoice_line_ids: returnBals(input.returns).map(({ line: r, qty, price, discount }) => [0, 0, {
+        product_id: service?.id || r.product.id,
+        quantity: qty,
+        price_unit: price,
+        discount,
+        name: `Reprise périmé — ${r.product.name}`
+          + (r.lot ? ` — lot ${r.lot}` : "")
+          + (r.product.default_code ? ` [${r.product.default_code}]` : ""),
+      }]),
+    });
+  }
+  let refundPosted = existing[0]?.state === "posted";
+  let refundError = "";
+  if (!refundPosted) {
+    try { await odoo.callMethod(session, "account.move", "action_post", [[id]]); refundPosted = true; }
+    catch (e: any) { if (odoo.isNetworkError(e)) throw e; refundError = String(e?.message || e).slice(0, 220); }
+  }
+  let name = String(id);
+  try { const r = await odoo.searchRead(session, "account.move", [["id", "=", id]], ["name"], 1); if (r[0]?.name) name = String(r[0].name); } catch {}
+
+  const rebutOpts: RebutOpts = {
+    clientId: input.clientId, clientName: input.clientName, clientRef: input.clientRef,
+    repName: input.repName, lines: input.returns, localRef: input.localRef, orderName: name,
+  };
+  let r = await rebutViaModule(session, rebutOpts);
+  if (!r) {
+    const loc = await resolveRebutLocation(session, input.repName);
+    if ("error" in loc) return { orderId: id, orderName: name, pickingName: null, stockError: loc.error, kind: "refund", refundPosted, refundError };
+    r = await createRebutPicking(session, { ...rebutOpts, locationId: loc.id });
+  }
+  if ("error" in r) return { orderId: id, orderName: name, pickingName: null, stockError: r.error, kind: "refund", refundPosted, refundError };
+  return { orderId: id, orderName: name, pickingName: r.name, stockError: r.warning || "", kind: "refund", refundPosted, refundError };
+}
+
+// ── « Échanger plus tard » ───────────────────────────────────────────────────
+export const LATER_TAG = "Échange à faire";
+let _laterTag: number | null = null;
+export async function laterTagId(session: odoo.OdooSession): Promise<number | null> {
+  if (_laterTag) return _laterTag;
+  const tags = await odoo.searchRead(session, "crm.tag", [["name", "ilike", "change"]], ["id", "name"], 0);
+  const hit = tags.find((t: any) => /^[ée]change\s*[àa]\s*faire$/i.test(String(t.name || "").trim()));
+  if (hit) return (_laterTag = hit.id);
+  try { return (_laterTag = await odoo.create(session, "crm.tag", { name: LATER_TAG })); }
+  catch (e) { if (odoo.isNetworkError(e)) throw e; return null; }
+}
+
+// Reprises en attente d'échange d'un client : devis PERIM- portant l'étiquette.
+export async function pendingExchanges(session: odoo.OdooSession, clientId: number): Promise<any[]> {
+  const tag = await laterTagId(session);
+  if (!tag) return [];
+  return odoo.searchRead(session, "sale.order",
+    [["client_order_ref", "like", "PERIM-"], ["partner_id", "child_of", clientId], ["tag_ids", "in", [tag]], ["state", "=", "draft"]],
+    ["id", "name", "date_order", "amount_total"], 0, "id desc");
+}
+
+// Complète l'échange d'une reprise enregistrée plus tôt : ajoute les produits
+// d'échange au BC et le solde à 0 € (même règle que l'échange immédiat), puis
+// retire l'étiquette « Échange à faire ».
+export async function completeExchange(session: odoo.OdooSession, orderId: number, exchanges: ExchangeLine[], freeType?: string): Promise<void> {
+  const rows = await odoo.searchRead(session, "sale.order.line",
+    [["order_id", "=", orderId], ["display_type", "=", false], ["product_uom_qty", "<", 0]],
+    ["id", "product_id", "product_uom_qty", "price_unit", "discount", "name"], 0, "sequence, id");
+  if (!rows.length) throw new Error("Aucune ligne de reprise sur ce BC.");
+  // Lignes reprises telles qu'enregistrées : prix payé + remise = taux de reprise.
+  const virt: PerimeLine[] = rows.map((l: any) => ({
+    product: { id: l.product_id?.[0], name: l.name }, qty: Math.abs(l.product_uom_qty),
+    basePrice: l.price_unit, unitPrice: r2(l.price_unit * (1 - (l.discount || 0) / 100)), source: "facture",
+  }));
+  const b = balancedLines(virt, exchanges);
+  const tag = await laterTagId(session);
+  await odoo.write(session, "sale.order", [orderId], {
+    order_line: [
+      ...b.returns.map((x, i) => [1, rows[i].id, { discount: x.discount }]),
+      ...b.exchanges.map(({ line: e, price, discount }) => [0, 0, {
+        product_id: e.product.id, product_uom_qty: e.qty, price_unit: price, discount,
+        ...(freeType ? { type_gratuit: freeType } : {}),
+      }]),
+    ],
+    ...(tag ? { tag_ids: [[3, tag]] } : {}),
+  });
 }
 
 // ── Article de service portant la reprise ────────────────────────────────────
@@ -1231,7 +1392,8 @@ export const REPRISE_TAG = "Reprise périmé";
 
 const TAG_PATTERNS: { label: string; match: RegExp; create?: boolean }[] = [
   { label: "Geste co périmé", match: /geste\s*co.*p[ée]rim/i },
-  { label: "Validé DC",       match: /^valid[ée]\s*dc$/i },
+  // « Validé DC » n'est PLUS posé d'office (demande du 11/12/2026) : le DC le
+  // met dans Odoo quand le BC est complet.
   // Étiquette du rapport des périmés (écran « Périmés » + export Excel) : c'est
   // par elle qu'on filtre les BC de reprise. Créée si elle n'existe pas encore.
   { label: REPRISE_TAG, match: /^reprise\s*p[ée]rim[ée]?s?$/i, create: true },
