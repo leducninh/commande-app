@@ -23,6 +23,7 @@ import { GLASS, GLASS_PILL } from "@/components/glass";
 import { saleStep, snapQty, optionalProductFields, ppcOf } from "@/lib/productFields";
 import { deliveredMoves, type DeliveredRow } from "@/lib/rdvPrep";
 import { orderMeta, sourceOptions, isMea, isImplantation, offerNames, offerOptions, offerNamesByIds, templateMeta, templateLineMeta, type OrderMeta } from "@/lib/orderOffers";
+import { useCercle15, isCercle15 } from "@/lib/cercle15";
 import { loadBlockingTags, clientBlockingTags, loadClosedDayTags, clientClosedWeekdays, type BlockingTag, type ClosedDayTag } from "@/lib/clientFlags";
 import { planShipping, toOdooDate, toOdooDatetime, isDirectLogistics, type ShippingPlan } from "@/lib/delivery";
 import { onIncomingFile } from "@/lib/incomingFile";
@@ -91,6 +92,16 @@ const ICON_PATHS: Record<string, React.ReactNode> = {
   list: <path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>,
   wifiOff: <><path d="M2 2l20 20"/><path d="M5 10a13 13 0 0 1 4.2-2.6M12 4c3.8 0 7.3 1.5 10 4M8.5 13.5a8 8 0 0 1 2.3-1.3M12 8c2.7 0 5.2 1 7 2.8"/><circle cx="12" cy="18" r="1.3"/></>,
 };
+// Badge « CERCLE 15 » (clients x_studio_cercle_15) : bien visible, doré.
+function Cercle15Badge({ small = false }: { small?: boolean }) {
+  return (
+    <span title="Client Cercle 15" style={{ display: "inline-flex", alignItems: "center", gap: 4, flexShrink: 0, fontSize: small ? 9.5 : 11, fontWeight: 800, letterSpacing: "0.06em",
+      color: "#713f12", background: "linear-gradient(135deg, #fde68a 0%, #f59e0b 100%)", borderRadius: 999, padding: small ? "2px 7px" : "3px 10px", boxShadow: "0 2px 6px rgba(245,158,11,0.35)", whiteSpace: "nowrap" as const }}>
+      ★ CERCLE 15
+    </span>
+  );
+}
+
 function Icon({ name, size = 18, color = "currentColor", strokeWidth = 2, style }: {
   name: string; size?: number; color?: string; strokeWidth?: number; style?: React.CSSProperties;
 }) {
@@ -787,6 +798,7 @@ export default function OrderScreen({ session, onBack, onToast, desktop }: Props
   const [blockingTags, setBlockingTags] = useState<BlockingTag[]>([]);
   useEffect(() => { loadBlockingTags(session).then(setBlockingTags).catch(() => {}); }, [session]);
   const clientBlocks = client ? clientBlockingTags(client, blockingTags) : [];
+  const cercle15 = useCercle15(session);
   const clientBlocked = clientBlocks.length > 0;
 
   // Commande transmise directement à la logistique (délégués en test) : étiquette
@@ -1793,7 +1805,10 @@ export default function OrderScreen({ session, onBack, onToast, desktop }: Props
               {client.name.charAt(0).toUpperCase()}
             </div>
             <div>
-              <div style={{ fontSize: 12, fontWeight: 700, color: C.tealDark, maxWidth: 170, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" as const }}>{client.name}</div>
+              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                <div style={{ fontSize: 12, fontWeight: 700, color: C.tealDark, maxWidth: 170, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" as const }}>{client.name}</div>
+                {isCercle15(client, cercle15) && <Cercle15Badge small />}
+              </div>
               {client.property_product_pricelist && <div style={{ fontSize: 10, color: C.teal, maxWidth: 170, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" as const }}>{client.property_product_pricelist[1]}</div>}
             </div>
             {step !== "client" && <button onClick={(e) => { e.stopPropagation(); setClient(null); setCart({}); setAppliedPromos({}); setStep("client"); }} style={{ background: "none", border: "none", cursor: "pointer", color: C.muted, fontSize: 14, lineHeight: 1 }}>✕</button>}
@@ -2988,6 +3003,7 @@ function ClientStep({ session, onSelect, onImportBon, onOpenPlanning, onToast, d
   onEditOrder: (o: any) => void;
   onToast: (msg: string, type?: "success" | "error" | "info") => void;
 }) {
+  const cercle15 = useCercle15(session);   // clients Cercle 15 (badge)
   const [q, setQ] = useState("");
   const [results, setResults] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
@@ -3165,7 +3181,10 @@ function ClientStep({ session, onSelect, onImportBon, onOpenPlanning, onToast, d
                 {c.name.charAt(0).toUpperCase()}
               </div>
               <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontSize: 15, fontWeight: 700, color: C.text }}>{c.name}</div>
+                <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" as const }}>
+                  <span style={{ fontSize: 15, fontWeight: 700, color: C.text }}>{c.name}</span>
+                  {isCercle15(c, cercle15) && <Cercle15Badge small />}
+                </div>
                 <div style={{ fontSize: 12, color: C.muted, marginTop: 2, display: "flex", gap: 10, flexWrap: "wrap" as const }}>
                   {c.ref && <span>Réf: {c.ref}</span>}
                   {c.city && <span style={{ display: "inline-flex", alignItems: "center", gap: 3 }}><Icon name="pin" size={11} /> {c.city}</span>}
@@ -3261,6 +3280,7 @@ function ClientHub({ session, client, hasDraft, onPrep, onOrder, onHistory, onAp
   onImportBon: () => void;
   onSign: () => void;
 }) {
+  const cercle15 = useCercle15(session);   // clients Cercle 15 (badge)
   const [stats, setStats] = useState<{ ca: number; count: number; lastDate: string | null } | null>(null);
 
   useEffect(() => {
@@ -3346,7 +3366,10 @@ function ClientHub({ session, client, hasDraft, onPrep, onOrder, onHistory, onAp
             {client.name.charAt(0).toUpperCase()}
           </div>
           <div style={{ minWidth: 0 }}>
-            <div style={{ fontSize: 24, fontWeight: 800, color: C.text, lineHeight: 1.2 }}>{client.name}</div>
+            <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" as const }}>
+              <div style={{ fontSize: 24, fontWeight: 800, color: C.text, lineHeight: 1.2 }}>{client.name}</div>
+              {isCercle15(client, cercle15) && <Cercle15Badge />}
+            </div>
             <div style={{ display: "flex", flexWrap: "wrap" as const, gap: 10, marginTop: 6 }}>
               {client.ref && <span style={{ fontSize: 12, color: C.muted }}>Réf: {client.ref}</span>}
               {client.city && <span style={{ fontSize: 12, color: C.muted, display: "inline-flex", alignItems: "center", gap: 3 }}><Icon name="pin" size={11} /> {client.city}</span>}
