@@ -21,7 +21,7 @@ import { templateLineMeta } from "@/lib/orderOffers";
 // pas aux résultats hors ligne.
 export const PRODUCT_FIELDS = [
   "id", "name", "default_code", "barcode", "lst_price",
-  "product_tmpl_id", "virtual_available", "x_type_de_produit_id",
+  "product_tmpl_id", "virtual_available", "x_type_de_produit_id", "sale_ok",
 ];
 
 // Champs clients — alignés sur CLIENT_FIELDS d'OrderScreen (+ géoloc pour la carte).

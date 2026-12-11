@@ -372,7 +372,7 @@ const TYPE_CAT_PREFIX = "type:";
 // `also` : repli quand le type Odoo n'est pas renseigné — par la référence ou le
 // nom. Premier chiffre de la référence : 1 vente, 3 testeur, 5 échantillon,
 // 6 PLV, 7 offre MEA, 8 gratuité allemande.
-const PRODUCT_TYPE_GROUPS: { id: string; label: string; patterns: RegExp[]; also?: (p: any) => boolean }[] = [
+const PRODUCT_TYPE_GROUPS: { id: string; label: string; patterns: RegExp[]; also?: (p: any) => boolean; saleOnly?: boolean }[] = [
   // Testeurs : référence en 3 seulement. Pas de repli par le nom : les PLV
   // « Module-Conseil testeur », « Présentoir … + 4 testeurs » y tombaient.
   { id: "testeurs",    label: "Testeurs",     patterns: [],
@@ -384,7 +384,8 @@ const PRODUCT_TYPE_GROUPS: { id: string; label: string; patterns: RegExp[]; also
   { id: "accessoires", label: "Accessoires",  patterns: [/\bsacs?\b/i, /[ée]ponge/i, /accessoire/i] },
   { id: "plv",         label: "PLV",          patterns: [/\bplv\b/i, /pr[ée]sentoir/i, /publicit/i, /merchandising/i],
     also: p => /^6/.test(String(p.default_code || "").trim())
-      || /^(pr[ée]sentoir|chevalet|panneau|stop-rayon|r[ée]glette|brochure|emballage vide|vitrophanie|affiche)/i.test(String(p.name || "")) },
+      || /^(pr[ée]sentoir|chevalet|panneau|stop-rayon|r[ée]glette|brochure|emballage vide|vitrophanie|affiche)/i.test(String(p.name || "")) },  // Cabine : Type de produit Odoo = « Cabine » ET « Peut être vendu ». En dernier.
+  { id: "cabine",      label: "Cabine",       patterns: [/cabine/i], saleOnly: true },
 ];
 
 function productTypeLabel(product: any): string {
@@ -395,6 +396,7 @@ function productTypeLabel(product: any): string {
 function matchesTypeGroup(product: any, groupId: string): boolean {
   const group = PRODUCT_TYPE_GROUPS.find(g => g.id === groupId);
   if (!group) return false;
+  if (group.saleOnly && product?.sale_ok === false) return false;
   const label = productTypeLabel(product);
   return (!!label && group.patterns.some(re => re.test(label))) || !!group.also?.(product);
 }
@@ -4664,6 +4666,7 @@ function CatalogStep({ session, loyaltyPrograms, cart, onQtyChange, freeItems, o
     setProdLoading(!shown);
     // Vendables + testeurs (réf. en 3), même si « Peut être vendu » est décoché :
     // on les commande souvent en gratuité.
+    const optFields = await optionalProductFields(session);
     const domain: any[] = [
       "|", ["sale_ok", "=", true], ["default_code", "=like", "3%"],
       ["active", "=", true],
@@ -4673,14 +4676,14 @@ function CatalogStep({ session, loyaltyPrograms, cart, onQtyChange, freeItems, o
       domain.push(["name", "ilike", q.trim()]);
       domain.push(["default_code", "ilike", q.trim()]);
     }
-    const BASE_FIELDS = ["id", "name", "default_code", "barcode", "lst_price", "product_tmpl_id", "virtual_available"];
+    const BASE_FIELDS = ["id", "name", "default_code", "barcode", "lst_price", "product_tmpl_id", "virtual_available", "sale_ok"];
     try {
       let p: any[];
       try {
         // Limite 0 = TOUT le catalogue. Avant : 500 par ordre alphabétique, donc
         // les produits en fin d'alphabet (« Testeur… », « Sérum… ») manquaient.
         p = await odoo.searchRead(session, "product.product", domain,
-          [...BASE_FIELDS, ...await optionalProductFields(session)], q.trim().length >= 2 ? 500 : 0, "name");
+          [...BASE_FIELDS, ...optFields], q.trim().length >= 2 ? 500 : 0, "name");
       } catch (e) {
         // Filet de sécurité : un champ personnalisé absent de l'instance fait planter
         // TOUTE la requête (cf. l'incident `sequence` sur pricelist). Plutôt que de
