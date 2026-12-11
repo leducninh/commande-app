@@ -8,6 +8,7 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     date: "2026-12-11",
     items: [
+      "Fiche client : le bouton « Prise de commande » s'appelle désormais « Saisie de commande » (titre de l'écran aussi).",
       "Clients « Cercle 15 » (case Cercle 15 de la fiche Odoo, ou de la maison mère) : badge doré « ★ CERCLE 15 » dans la recherche de clients, sur la fiche client et dans le bandeau du client en haut de l'écran.",
       "Retour périmés : pour les clients d'un réseau (Marcel & Fils, SoBio, Bio c'Bon, LCB…), le taux de reprise est lu sur l'« Adhérent réseau » de la fiche (ou de la maison mère) ; sinon sur le Statut client, comme avant. L'en-tête indique « Réseau : … » ou « Statut : … ».",
       "Retour périmés : la recherche propose aussi les produits arrêtés (archivés ou plus en vente) ; les articles de vente (réf. 1…) s'affichent avant les produits cabine. Les articles ajoutés arrivent en HAUT de la liste.",

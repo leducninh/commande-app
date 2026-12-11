@@ -1658,7 +1658,7 @@ export default function OrderScreen({ session, onBack, onToast, desktop }: Props
           {step === "home" && "Accueil"}
           {step === "client" && "Choisir un client"}
           {step === "hub" && "Fiche client"}
-          {step === "catalog" && "Prise de commande"}
+          {step === "catalog" && "Saisie de commande"}
           {step === "history" && "Historique des commandes"}
           {step === "perime" && "Retour périmés"}
           {step === "assistant" && "Assistant"}
@@ -3347,7 +3347,7 @@ function ClientHub({ session, client, hasDraft, onPrep, onOrder, onHistory, onAp
   const PROSPECT_OK = new Set(["order", "rdv", "note", "bon"]);
   // Refonte : une seule carte accentuée (l'action principale), les autres en blanc.
   const cards = [
-    { key: "order", icon: "cart", title: "Prise de commande", subtitle: hasDraft ? "Brouillon en attente" : "Nouveau devis", primary: true, badge: hasDraft, onClick: onOrder },
+    { key: "order", icon: "cart", title: "Saisie de commande", subtitle: hasDraft ? "Brouillon en attente" : "Nouveau devis", primary: true, badge: hasDraft, onClick: onOrder },
     { key: "prep", icon: "list", title: "Préparer le RDV", subtitle: "CA, offres du cycle, propositions", primary: false, badge: false, onClick: onPrep },
     { key: "bon", icon: "wand", title: "Charger la commande", subtitle: "PDF, Excel, Word, JPG, PNG, etc.", primary: false, badge: false, onClick: onImportBon },
     { key: "history", icon: "clock", title: "Historique", subtitle: "Commandes passées", primary: false, badge: false, onClick: onHistory },
