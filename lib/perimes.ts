@@ -9,6 +9,7 @@
 // qui compte, le rangement physique peut être fait par l'entrepôt.
 
 import * as odoo from "@/lib/odoo";
+import { FLOW_FIELD, hasFlowField } from "@/lib/flowFlag";
 import * as db from "@/lib/localdb";
 
 const MONTHS_FR = ["Janvier", "Février", "Mars", "Avril", "Mai", "Juin",
@@ -1179,6 +1180,8 @@ export async function submitReprise(
       serviceProductId: service?.id,
       later,
     });
+    // Case « Flow » cochée, comme les devis de la prise de commande.
+    if (await hasFlowField(session)) payload[FLOW_FIELD] = true;
     orderId = await odoo.create(session, "sale.order", payload);
     orderName = String(orderId);
     try {

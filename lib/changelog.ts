@@ -12,6 +12,7 @@ export const CHANGELOG: ChangelogEntry[] = [
       "Retour périmés : la recherche propose aussi les produits arrêtés (archivés ou plus en vente) ; les articles de vente (réf. 1…) s'affichent avant les produits cabine. Les articles ajoutés arrivent en HAUT de la liste.",
       "Retour périmés : nouveau bouton « Enregistrer, échanger plus tard » — le BC de reprise et le transfert de rebut sont créés tout de suite (étiquette « Échange à faire ») ; l'échange se fait plus tard depuis le bandeau « Échanges à faire » de l'écran (bouton « Faire l'échange »).",
       "Retour périmés : nouveau bouton « Avoir » — au lieu d'un échange, un avoir client de la valeur reprise est créé et validé automatiquement dans Odoo (+ transfert de rebut).",
+      "Retour périmés : le BC de reprise porte désormais le badge « Flow » dans Odoo (case Flow cochée), comme les devis de la prise de commande.",
       "Retour périmés : le BC de reprise n'a plus l'étiquette « Validé DC » d'office. N° de lot non renseigné : le transfert reste simplement à valider dans Odoo, sans message d'erreur.",
       "Prise de commande : « Type de commande », « Source » (Délégué(e), Service client…) et « Référence client » (n° de commande du client) sont toujours visibles au-dessus du total.",
     ],
