@@ -5636,13 +5636,13 @@ function CatalogStep({ session, loyaltyPrograms, cart, onQtyChange, freeItems, o
               </span>
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" style={{ flexShrink: 0, transform: recapOpen ? "rotate(180deg)" : "none", transition: "transform 0.2s" }}><path d="M6 15l6-6 6 6"/></svg>
             </button>
-            {/* Type de commande, Source, Référence client : toujours visibles (sauf vue liste repliée). */}
-            {!slim && (
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 6, marginBottom: 10 }}>
+            {/* Type de commande, Source, Référence client : en VUE LISTE seulement (dans la barre du total). */}
+            {listView && (
+              <div style={slim ? { display: "flex", gap: 6, flex: "0 1 auto", minWidth: 0 } : { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 6, marginBottom: 10 }}>
                 {meta?.typeField && (
                   <select value={String(orderType)} title="Type de commande"
                     onChange={e => { const o = meta.typeOptions.find(x => String(x.value) === e.target.value); setOrderType(o ? o.value : ""); }}
-                    style={{ width: "100%", height: 34, padding: "0 8px", borderRadius: 10, border: `1px solid ${orderType === "" ? "rgba(251,146,60,0.6)" : "rgba(255,255,255,0.12)"}`, background: "rgba(255,255,255,0.06)", color: "#fff", fontSize: 12, fontFamily: "inherit", colorScheme: "dark" as const }}>
+                    style={{ width: slim ? 150 : "100%", minWidth: 0, height: slim ? 32 : 34, padding: "0 8px", borderRadius: 10, border: `1px solid ${orderType === "" ? "rgba(251,146,60,0.6)" : "rgba(255,255,255,0.12)"}`, background: "rgba(255,255,255,0.06)", color: "#fff", fontSize: 12, fontFamily: "inherit", colorScheme: "dark" as const }}>
                     <option value="">Type de commande…</option>
                     {meta.typeOptions.map(o => <option key={String(o.value)} value={String(o.value)}>{o.label}</option>)}
                   </select>
@@ -5650,13 +5650,13 @@ function CatalogStep({ session, loyaltyPrograms, cart, onQtyChange, freeItems, o
                 {sources.length > 0 && (
                   <select value={String(orderSource)} title="Source"
                     onChange={e => setOrderSource(e.target.value ? Number(e.target.value) : "")}
-                    style={{ width: "100%", height: 34, padding: "0 8px", borderRadius: 10, border: "1px solid rgba(255,255,255,0.12)", background: "rgba(255,255,255,0.06)", color: "#fff", fontSize: 12, fontFamily: "inherit", colorScheme: "dark" as const }}>
+                    style={{ width: slim ? 150 : "100%", minWidth: 0, height: slim ? 32 : 34, padding: "0 8px", borderRadius: 10, border: "1px solid rgba(255,255,255,0.12)", background: "rgba(255,255,255,0.06)", color: "#fff", fontSize: 12, fontFamily: "inherit", colorScheme: "dark" as const }}>
                     <option value="">Source…</option>
                     {sources.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
                   </select>
                 )}
                 <input value={clientRef} onChange={e => setClientRef(e.target.value)} placeholder="Référence client (n° de cde)" title="Référence client : n° de commande du client"
-                  style={{ width: "100%", boxSizing: "border-box" as const, height: 34, padding: "0 10px", borderRadius: 10, border: "1px solid rgba(255,255,255,0.12)", background: "rgba(255,255,255,0.06)", color: "#fff", fontSize: 12, fontFamily: "inherit", outline: "none" }} />
+                  style={{ width: slim ? 170 : "100%", minWidth: 0, boxSizing: "border-box" as const, height: slim ? 32 : 34, padding: "0 10px", borderRadius: 10, border: "1px solid rgba(255,255,255,0.12)", background: "rgba(255,255,255,0.06)", color: "#fff", fontSize: 12, fontFamily: "inherit", outline: "none" }} />
               </div>
             )}
             {recapOpen && <div className="reveal">

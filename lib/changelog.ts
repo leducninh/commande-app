@@ -16,7 +16,7 @@ export const CHANGELOG: ChangelogEntry[] = [
       "Retour périmés : nouveau bouton « Avoir » — au lieu d'un échange, un avoir client de la valeur reprise est créé et validé automatiquement dans Odoo (+ transfert de rebut).",
       "Retour périmés : le BC de reprise porte désormais le badge « Flow » dans Odoo (case Flow cochée), comme les devis de la prise de commande.",
       "Retour périmés : le BC de reprise n'a plus l'étiquette « Validé DC » d'office. N° de lot non renseigné : le transfert reste simplement à valider dans Odoo, sans message d'erreur.",
-      "Prise de commande : « Type de commande », « Source » (Délégué(e), Service client…) et « Référence client » (n° de commande du client) sont toujours visibles au-dessus du total.",
+      "Prise de commande : « Type de commande », « Source » (Délégué(e), Service client…) et « Référence client » (n° de commande du client) se saisissent en vue liste du panier, dans la barre du total (plus dans le récapitulatif de la vue en cartes).",
     ],
   },
   {
