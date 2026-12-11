@@ -372,7 +372,7 @@ const TYPE_CAT_PREFIX = "type:";
 // `also` : repli quand le type Odoo n'est pas renseigné — par la référence ou le
 // nom. Premier chiffre de la référence : 1 vente, 3 testeur, 5 échantillon,
 // 6 PLV, 7 offre MEA, 8 gratuité allemande.
-const PRODUCT_TYPE_GROUPS: { id: string; label: string; patterns: RegExp[]; also?: (p: any) => boolean; saleOnly?: boolean }[] = [
+const PRODUCT_TYPE_GROUPS: { id: string; label: string; patterns: RegExp[]; also?: (p: any) => boolean }[] = [
   // Testeurs : référence en 3 seulement. Pas de repli par le nom : les PLV
   // « Module-Conseil testeur », « Présentoir … + 4 testeurs » y tombaient.
   { id: "testeurs",    label: "Testeurs",     patterns: [],
@@ -384,19 +384,23 @@ const PRODUCT_TYPE_GROUPS: { id: string; label: string; patterns: RegExp[]; also
   { id: "accessoires", label: "Accessoires",  patterns: [/\bsacs?\b/i, /[ée]ponge/i, /accessoire/i] },
   { id: "plv",         label: "PLV",          patterns: [/\bplv\b/i, /pr[ée]sentoir/i, /publicit/i, /merchandising/i],
     also: p => /^6/.test(String(p.default_code || "").trim())
-      || /^(pr[ée]sentoir|chevalet|panneau|stop-rayon|r[ée]glette|brochure|emballage vide|vitrophanie|affiche)/i.test(String(p.name || "")) },  // Cabine : Type de produit Odoo = « Cabine » ET « Peut être vendu ». En dernier.
-  { id: "cabine",      label: "Cabine",       patterns: [/cabine/i], saleOnly: true },
-];
+      || /^(pr[ée]sentoir|chevalet|panneau|stop-rayon|r[ée]glette|brochure|emballage vide|vitrophanie|affiche)/i.test(String(p.name || "")) },];
 
 function productTypeLabel(product: any): string {
   const v = product?.x_type_de_produit_id;
   return Array.isArray(v) ? String(v[1] || "") : "";
 }
 
+// Gamme « Cabine » (après Maquillage) : Type de produit Odoo = « Cabine » ET
+// « Peut être vendu » coché.
+const CABINE_CAT_ID = "__cabine__";
+function isCabineProduct(product: any): boolean {
+  return product?.sale_ok !== false && /cabine/i.test(productTypeLabel(product));
+}
+
 function matchesTypeGroup(product: any, groupId: string): boolean {
   const group = PRODUCT_TYPE_GROUPS.find(g => g.id === groupId);
   if (!group) return false;
-  if (group.saleOnly && product?.sale_ok === false) return false;
   const label = productTypeLabel(product);
   return (!!label && group.patterns.some(re => re.test(label))) || !!group.also?.(product);
 }
@@ -4727,6 +4731,8 @@ function CatalogStep({ session, loyaltyPrograms, cart, onQtyChange, freeItems, o
       // reste dans la gamme affichée.
       : activeCatId === VENTE_CAT_ID
         ? allProducts.filter(isVenteProduct)
+      : activeCatId === CABINE_CAT_ID
+        ? allProducts.filter(isCabineProduct)
       : activeCatId?.startsWith(TYPE_CAT_PREFIX)
         ? allProducts.filter(p => matchesTypeGroup(p, activeCatId.slice(TYPE_CAT_PREFIX.length)))
       : activeCatId
@@ -4938,6 +4944,23 @@ function CatalogStep({ session, loyaltyPrograms, cart, onQtyChange, freeItems, o
             </button>
           );
         })}
+
+        {/* Cabine : après Maquillage, dans les gammes */}
+        {(() => {
+          const count = allProducts.filter(p => isCabineProduct(p) && (!stockOnly || inStock(p))).length;
+          if (count === 0) return null;
+          const active = activeCatId === CABINE_CAT_ID;
+          return (
+            <button onClick={() => setActiveCatId(CABINE_CAT_ID)}
+              style={{ width: "100%", padding: "6px 10px", background: active ? C.tealSoft : "transparent", border: "none", borderLeft: `3px solid ${active ? C.teal : "transparent"}`, cursor: "pointer", textAlign: "left" as const, fontFamily: "inherit", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, transition: "all 0.1s" }}>
+              <span style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, fontWeight: active ? 700 : 400, color: active ? C.tealDark : C.textSec }}>
+                {SHOW_PRODUCT_IMAGES && <span style={{ width: 34, height: 34, borderRadius: 9, background: "#fff", border: `1px solid ${active ? C.tealMid : C.border}`, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, fontSize: 14, fontWeight: 800, color: active ? C.teal : C.muted }}>C</span>}
+                Cabine
+              </span>
+              <span style={{ fontSize: 10, fontWeight: 700, color: active ? C.teal : C.muted, background: active ? C.tealMid : C.bg, borderRadius: 5, padding: "1px 5px", flexShrink: 0 }}>{count}</span>
+            </button>
+          );
+        })()}
 
         {/* ── Types de produit (x_type_de_produit_id) ── */}
         {productTypes.length > 0 && (

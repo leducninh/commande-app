@@ -8,7 +8,7 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     date: "2026-12-11",
     items: [
-      "Catalogue : nouveau type de produit « Cabine » en fin de liste (Type de produit Odoo = Cabine, articles cochés « Peut être vendu »).",
+      "Catalogue : nouvelle gamme « Cabine », après Maquillage (Type de produit Odoo = Cabine, articles cochés « Peut être vendu »).",
       "Fiche client : le bouton « Prise de commande » s'appelle désormais « Saisie de commande » (titre de l'écran aussi).",
       "Clients « Cercle 15 » (case Cercle 15 de la fiche Odoo, ou de la maison mère) : badge doré « ★ CERCLE 15 » dans la recherche de clients, sur la fiche client et dans le bandeau du client en haut de l'écran.",
       "Retour périmés : pour les clients d'un réseau (Marcel & Fils, SoBio, Bio c'Bon, LCB…), le taux de reprise est lu sur l'« Adhérent réseau » de la fiche (ou de la maison mère) ; sinon sur le Statut client, comme avant. L'en-tête indique « Réseau : … » ou « Statut : … ».",
