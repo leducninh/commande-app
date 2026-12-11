@@ -133,11 +133,12 @@ async function shrinkImage(file: File): Promise<{ data: string; mediaType: strin
 // Type réel du fichier, lu dans ses premiers octets. Un bon enregistré depuis un
 // mail ou un logiciel de pharmacie arrive souvent SANS extension : le navigateur
 // ne lui donne alors aucun type, alors que c'est un PDF.
-type FileKind = "pdf" | "image" | "docx" | "xlsx" | "csv" | "old-office";
-const OFFICE_MIME: Record<"docx" | "xlsx" | "csv", string> = {
+type FileKind = "pdf" | "image" | "docx" | "xlsx" | "csv" | "html" | "old-office";
+const OFFICE_MIME: Record<"docx" | "xlsx" | "csv" | "html", string> = {
   docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   csv: "text/csv",
+  html: "text/html",          // bon de commande reçu en page HTML (module 1.59+)
 };
 
 async function sniffKind(file: File): Promise<FileKind | null> {
@@ -154,6 +155,8 @@ async function sniffKind(file: File): Promise<FileKind | null> {
   }
   if (b[0] === 0xd0 && b[1] === 0xcf && b[2] === 0x11 && b[3] === 0xe0) return "old-office";
   if (/\.(csv|tsv|txt)$/.test(name) || file.type === "text/csv") return "csv";
+  if (/\.html?$/.test(name) || file.type === "text/html"
+    || /^\s*(<!doctype html|<html)/i.test(new TextDecoder().decode(await file.slice(0, 200).arrayBuffer()))) return "html";
   if (b[0] === 0xff && b[1] === 0xd8) return "image";                 // JPEG
   if (ascii.startsWith("\x89PNG")) return "image";                    // PNG
   if (ascii.startsWith("RIFF") && ascii.slice(8, 12) === "WEBP") return "image";
@@ -393,14 +396,16 @@ export default function BonCommandeScreen({ session, client, priceItems, onApply
       if (kind === "pdf" || kind === "image") {
         setPreview({ url: URL.createObjectURL(new Blob([file], { type: kind === "pdf" ? "application/pdf" : file.type || "image/jpeg" })), kind });
       }
+      // Page HTML : affichée telle quelle à côté des lignes (iframe sans scripts).
+      if (kind === "html") setPreview({ url: "", kind: "html", html: await file.text() });
       if (kind === "image") payload = await shrinkImage(file);
-      else if (kind === "pdf" || kind === "docx" || kind === "xlsx" || kind === "csv") {
+      else if (kind === "pdf" || kind === "docx" || kind === "xlsx" || kind === "csv" || kind === "html") {
         if (file.size > MAX_FILE_BYTES) throw new Error("Fichier trop volumineux (3 Mo maximum)");
         payload = { data: await readAsBase64(file), mediaType: kind === "pdf" ? "application/pdf" : OFFICE_MIME[kind] };
       } else if (kind === "old-office") {
         throw new Error("Ancien format Word / Excel (.doc, .xls) : enregistre-le en .docx ou .xlsx, ou en PDF.");
       } else {
-        throw new Error("Format non reconnu — PDF, Excel, Word, CSV, JPG, PNG…");
+        throw new Error("Format non reconnu — PDF, Excel, Word, CSV, HTML, JPG, PNG…");
       }
       // Fichier joint au devis : celui envoyé à la lecture (photo réduite en JPEG).
       const original = payload.data;
@@ -498,10 +503,12 @@ export default function BonCommandeScreen({ session, client, priceItems, onApply
     if (!canApply || !bon) return;
     const lines: ImportedLine[] = [];
     const gifts: { product: any; qty: number; unitPrice: number }[] = [];
+    let importedCount = 0;
     const imported: string[] = [], byName: string[] = [], lots: string[] = [], ruptures: string[] = [], issues: string[] = [], freeLines: string[] = [];
     for (const l of lignes) {
       if (!l.include) continue;
       if (isProduct(l)) {
+        if (l.qty > 0 || l.freeQty > 0) importedCount++;   // comme le module : ligne UG seule = importée
         if (l.qty > 0) {
           lines.push({ product: l.product, qty: l.qty, unitPrice: clientPrice(l.product, l.qty), lineName: l.description, highlight: l.highlight });
           imported.push(`[${l.product.default_code || "-"}] ${l.product.name} × ${fmtQty(l.qty)}`);
@@ -524,17 +531,28 @@ export default function BonCommandeScreen({ session, client, priceItems, onApply
     const list = (title: string, items: string[]) => items.length
       ? `<p><b>${esc(title)}</b></p><ul>${items.map(i => `<li>${esc(i)}</li>`).join("")}</ul>` : "";
     const remarques = [bon.remarques, codeClientDiff ? `⚠ Code client du fichier (${bon.code_client}) différent de celui du client (${clientRef}).` : ""].filter(Boolean).join(" ");
+    // Même récapitulatif que le chatter du module (1.59 → 1.61) : « x/y lignes
+    // importées » en vert / rouge, remplacements en orange, ruptures en rouge,
+    // modèle Claude puis « Commande chargée depuis … » en dernier.
+    const red = (t: string) => `<span class="text-danger" style="color:#dc3545">${esc(t)}</span>`;
+    const green = (t: string) => `<span class="text-success" style="color:#198754">${esc(t)}</span>`;
+    const orange = (t: string) => `<span style="color:#fd7e14">${esc(t)}</span>`;
+    const colored = (t: string) => /remplacé|incohérent|→ testeur/i.test(t) ? orange(t)
+      : /rupture|archivé|non vendable/i.test(t) ? red(t) : esc(t);
+    const total = lignes.length;
+    const countTxt = `${importedCount}/${total} lignes importées`;
     const summaryHtml = [
-      `<p><b>Commande chargée depuis « ${esc(info.file?.name || fileName)} » (app Flow)</b></p><ul>`,
-      `<li>${info.model ? `Modèle Claude : ${esc(info.model)}` : "Modèle Claude : aucun (fichier lu directement, sans appel à Claude)"}</li>`,
-      `<li>${imported.length} ligne(s) importée(s) sur ${lignes.length}${info.skipped ? ` — ${info.skipped} ligne(s) sans quantité ignorée(s)` : ""}</li></ul>`,
-      list("Articles trouvés par leur libellé — à vérifier :", byName),
+      `<p><b>${importedCount >= total ? green(countTxt) : red(countTxt)}</b></p>`,
+      byName.length ? `<p><b>Articles trouvés par leur libellé — à vérifier :</b></p><ul>${byName.map(m => `<li>${colored(m)}</li>`).join("")}</ul>` : "",
       list("Unités gratuites (UG) — 2e ligne à 100 % de remise, Geste Co. - hors Coffre :", freeLines),
       list("Miniatures et échantillons convertis en lots :", lots),
-      list("Articles archivés ou non vendables, sans équivalent (ligne de note) :", ruptures),
+      ruptures.length ? `<p><b>Articles archivés ou non vendables, sans équivalent (ligne de note) :</b></p><ul>${ruptures.map(r => `<li>${red(r)}</li>`).join("")}</ul>` : "",
       list("Lignes à compléter :", issues),
       bon.lignes_ignorees?.length ? `<p>Lignes ignorées : ${esc(bon.lignes_ignorees.join("; "))}</p>` : "",
+      info.skipped ? `<p>${info.skipped} ligne(s) sans quantité ignorée(s)</p>` : "",
       remarques ? `<p>Remarques : ${esc(remarques)}</p>` : "",
+      `<p>${info.model ? `Modèle Claude : ${esc(info.model)}` : "Modèle Claude : aucun (fichier lu directement, sans appel à Claude)"}</p>`,
+      `<p>Commande chargée depuis « ${esc(info.file?.name || fileName)} » (app Flow)</p>`,
     ].join("");
     const note = [
       bon.date_livraison && `Livraison souhaitée le ${fmtDay(bon.date_livraison)}`,

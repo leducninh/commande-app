@@ -8,6 +8,7 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     date: "2026-12-11",
     items: [
+      "« Charger la commande » aligné sur le module Odoo 19.0.1.67 : bons en page HTML acceptés (affichés à côté des lignes) ; récapitulatif du devis comme dans Odoo — « x/y lignes importées » en vert ou rouge, articles remplacés en orange, ruptures en rouge, modèle Claude puis « Commande chargée depuis … » en dernière ligne.",
       "Catalogue : nouvelle gamme « Cabine », après Maquillage (Type de produit Odoo = Cabine, articles cochés « Peut être vendu »).",
       "Fiche client : le bouton « Prise de commande » s'appelle désormais « Saisie de commande » (titre de l'écran aussi).",
       "Clients « Cercle 15 » (case Cercle 15 de la fiche Odoo, ou de la maison mère) : badge doré « ★ CERCLE 15 » dans la recherche de clients, sur la fiche client et dans le bandeau du client en haut de l'écran.",
