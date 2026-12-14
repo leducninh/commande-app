@@ -8,6 +8,11 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     date: "2026-12-14",
     items: [
+      "Planning : le titre d'un RDV commence par le nom du client (« Client — RDV »), pour le repérer d'abord dans l'agenda.",
+      "Panier : « Note pour la commande » devient « Note interne » (publiée dans le chatter du devis, non imprimée).",
+      "Catalogue : pour les échantillons, seul le bouton cadeau (offrir) est proposé — plus de quantité payante.",
+      "BDC Excel des MEA : la mention grise « Offre : … » en haut du bon est retirée.",
+      "Accueil, « Messages sur mes commandes » : seuls les messages qui vous citent (@Nom) sont affichés.",
       "Devis créés depuis l'app : la 1re ligne du chatter indique la version de Flow qui a saisi la commande — « Devis créé dans Flow (Version … · date) ».",
     ],
   },

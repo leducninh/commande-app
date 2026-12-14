@@ -398,6 +398,12 @@ function isCabineProduct(product: any): boolean {
   return product?.sale_ok !== false && /cabine/i.test(productTypeLabel(product));
 }
 
+// Échantillons : jamais vendus, seulement offerts → seul le bouton cadeau est
+// proposé dans le catalogue (retours DC du 14/12/2026).
+function isGiftOnly(product: any): boolean {
+  return matchesTypeGroup(product, "echantillons");
+}
+
 function matchesTypeGroup(product: any, groupId: string): boolean {
   const group = PRODUCT_TYPE_GROUPS.find(g => g.id === groupId);
   if (!group) return false;
@@ -5191,6 +5197,7 @@ function CatalogStep({ session, loyaltyPrograms, cart, onQtyChange, freeItems, o
                 const clientPrice = applyPricelist(p.lst_price || 0, p.id, p.product_tmpl_id?.[0] || 0, priceItems, qty || 1);
                 const hasDiscount = priceItems.length > 0 && Math.abs(clientPrice - (p.lst_price || 0)) > 0.01;
                 const gifted = giftQtyById.get(p.id);
+                const giftOnly = isGiftOnly(p);   // échantillons : seulement le bouton cadeau
                 return (
                   <div key={p.id} style={{ display: "flex", flexWrap: "wrap" as const, rowGap: 4, alignItems: "center", gap: 10, padding: "6px 10px 6px 8px", borderTop: i ? `1px solid ${C.border}` : "none", borderLeft: `4px solid ${qty > 0 ? C.teal : "transparent"}`, background: qty > 0 ? C.tealSoft : C.white, transition: "background-color 0.25s ease, border-color 0.25s ease" }}>
                     {SHOW_PRODUCT_IMAGES && <div onClick={() => openZoom(p)} title="Agrandir l'image" style={{ width: 42, height: 42, flexShrink: 0, borderRadius: 9, background: C.bg, display: "flex", alignItems: "center", justifyContent: "center", cursor: "zoom-in", position: "relative" as const, overflow: "hidden" }}>
@@ -5216,14 +5223,14 @@ function CatalogStep({ session, loyaltyPrograms, cart, onQtyChange, freeItems, o
                       style={{ width: 38, height: 38, flexShrink: 0, borderRadius: 9, background: gifted ? C.green : C.greenSoft, color: gifted ? "#fff" : C.green, border: `1px solid ${C.green}44`, cursor: "pointer", fontFamily: "inherit", fontSize: 11, fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center", gap: 2 }}>
                       {gifted ? `×${gifted}` : <Icon name="gift" size={15} />}
                     </button>
-                    <div style={{ display: "flex", flexShrink: 0, background: "#fff", borderRadius: 10, overflow: "hidden", border: `1px solid ${qty > 0 ? C.teal : C.border}` }}>
+                    {!giftOnly && <div style={{ display: "flex", flexShrink: 0, background: "#fff", borderRadius: 10, overflow: "hidden", border: `1px solid ${qty > 0 ? C.teal : C.border}` }}>
                       <button onClick={() => onQtyChange(p, qty - 1, clientPrice)} aria-label="Moins" style={{ width: 36, height: 38, background: "transparent", border: "none", cursor: "pointer", fontSize: 19, fontWeight: 700, color: qty > 0 ? C.red : C.muted, lineHeight: 1 }}>−</button>
                       <button onClick={() => setPad({ product: p, price: clientPrice })} title="Saisir une quantité"
                         style={{ width: 40, height: 38, background: "transparent", border: "none", borderLeft: `1px solid ${C.border}`, borderRight: `1px solid ${C.border}`, cursor: "pointer", fontSize: 15, fontWeight: 800, color: qty > 0 ? C.tealDark : C.muted, fontFamily: "inherit" }}>
                         <span key={qty} className="qty-pop">{qty}</span>
                       </button>
                       <button onClick={() => onQtyChange(p, qty + 1, clientPrice)} aria-label="Plus" style={{ width: 36, height: 38, background: "transparent", border: "none", cursor: "pointer", fontSize: 19, fontWeight: 700, color: C.teal, lineHeight: 1 }}>+</button>
-                    </div>
+                    </div>}
                     </div>
                   </div>
                 );
@@ -5292,17 +5299,17 @@ function CatalogStep({ session, loyaltyPrograms, cart, onQtyChange, freeItems, o
                       </div>
                       {/* Stepper (36 px) + bouton Offrir sur la même ligne. Chiffre TAPABLE → pavé numérique */}
                       <div style={{ display: "flex", gap: 5 }}>
-                        <div style={{ flex: 1, minWidth: 0, display: "flex", background: qty > 0 ? C.tealSoft : C.bg, borderRadius: 9, overflow: "hidden", border: `1px solid ${qty > 0 ? C.tealMid : C.border}` }}>
+                        {!isGiftOnly(p) && <div style={{ flex: 1, minWidth: 0, display: "flex", background: qty > 0 ? C.tealSoft : C.bg, borderRadius: 9, overflow: "hidden", border: `1px solid ${qty > 0 ? C.tealMid : C.border}` }}>
                           <button onClick={() => onQtyChange(p, qty - 1, clientPrice)} aria-label="Moins" style={{ flex: 1, height: 36, background: "transparent", border: "none", cursor: "pointer", fontSize: 18, fontWeight: 700, color: qty > 0 ? C.red : C.muted, lineHeight: 1, padding: 0 }}>−</button>
                           <button onClick={() => setPad({ product: p, price: clientPrice })} title="Saisir une quantité"
                             style={{ flex: 1.2, height: 36, background: "transparent", border: "none", borderLeft: `1px solid ${qty > 0 ? C.tealMid : C.border}`, borderRight: `1px solid ${qty > 0 ? C.tealMid : C.border}`, cursor: "pointer", fontSize: 15, fontWeight: 800, color: qty > 0 ? C.tealDark : C.muted, fontFamily: "inherit", padding: 0 }}>
                             <span key={qty} className="qty-pop">{qty}</span>
                           </button>
                           <button onClick={() => onQtyChange(p, qty + 1, clientPrice)} aria-label="Plus" style={{ flex: 1, height: 36, background: "transparent", border: "none", cursor: "pointer", fontSize: 18, fontWeight: 700, color: C.teal, lineHeight: 1, padding: 0 }}>+</button>
-                        </div>
+                        </div>}
                         <button onClick={() => offerGift(p)} title={giftQtyById.has(p.id) ? `Offert ×${giftQtyById.get(p.id)} — offrir une unité de plus` : "Offrir une unité (type de gratuité choisi dans le panier)"}
                           aria-label="Offrir"
-                          style={{ flexShrink: 0, minWidth: 36, height: 38, padding: "0 6px", background: giftQtyById.has(p.id) ? C.green : C.greenSoft, color: giftQtyById.has(p.id) ? "#fff" : C.green, border: `1px solid ${C.green}44`, borderRadius: 9, cursor: "pointer", fontFamily: "inherit", fontSize: 11, fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center", gap: 3 }}>
+                          style={{ flexShrink: 0, ...(isGiftOnly(p) ? { flex: 1 } : {}), minWidth: 36, height: 38, padding: "0 6px", background: giftQtyById.has(p.id) ? C.green : C.greenSoft, color: giftQtyById.has(p.id) ? "#fff" : C.green, border: `1px solid ${C.green}44`, borderRadius: 9, cursor: "pointer", fontFamily: "inherit", fontSize: 11, fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center", gap: 3 }}>
                           <Icon name="gift" size={15} />{giftQtyById.has(p.id) && <span>×{giftQtyById.get(p.id)}</span>}
                         </button>
                       </div>
@@ -5745,7 +5752,7 @@ function CatalogStep({ session, loyaltyPrograms, cart, onQtyChange, freeItems, o
                 )}
               </div>
             )}
-            <textarea value={note} onChange={e => setNote(e.target.value)} placeholder="Note pour la commande..."
+            <textarea value={note} onChange={e => setNote(e.target.value)} placeholder="Note interne..." title="Note interne : publiée dans le chatter du devis (non imprimée)"
               rows={2} style={{ width: "100%", boxSizing: "border-box" as const, marginBottom: 12, padding: "9px 11px", border: "1px solid rgba(255,255,255,0.12)", borderRadius: 10, fontSize: 12, fontFamily: "inherit", resize: "none" as const, background: "rgba(255,255,255,0.06)", color: "#fff", outline: "none" }} />
             </div>}
 

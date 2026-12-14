@@ -97,8 +97,7 @@ export async function buildBdc(clients: BdcClient[], images?: BdcImages): Promis
     ws.getCell("D5").value = "Remise client (%)"; ws.getCell("D5").font = { bold: true };
     ws.getCell("E5").value = cl.discount / 100; ws.getCell("E5").numFmt = "0%";
     ws.getCell("E5").fill = { type: "pattern", pattern: "solid", fgColor: { argb: TEAL_SOFT } };
-    ws.getCell("G5").value = c.chosen ? `Offre : ${c.chosen.name}` : "";
-    ws.getCell("G5").font = { italic: true, color: { argb: MUTED }, size: 9 };
+    // (Mention grise « Offre : … » en G5 retirée — retours DC du 14/12/2026.)
 
     const head = ws.getRow(7);
     const pcts = Array.from(new Set(c.products.map(p => p.meaPct || 0)));

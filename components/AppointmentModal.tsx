@@ -123,7 +123,7 @@ export default function AppointmentModal({ session, client: clientProp, event, a
   })();
 
   const [title, setTitle] = useState(
-    event?.name || (adminMode ? ADMIN_TAGS[0] : `RDV — ${client?.name || ""}`)
+    event?.name || (adminMode ? ADMIN_TAGS[0] : (client?.name ? `${client.name} — RDV` : "RDV"))
   );
   const [startLocal, setStartLocal] = useState(initStart);
   const [durationHours, setDurationHours] = useState(initDuration);
@@ -196,7 +196,7 @@ export default function AppointmentModal({ session, client: clientProp, event, a
   }, [clientQuery, canPickClient, session, mine]);
   const pickClient = (c: any | null) => {
     setPicked(c); setClientQuery(""); setClientResults([]);
-    if (c) { setTitle(`RDV — ${c.name}`); setLocation(clientAddress(c)); }
+    if (c) { setTitle(`${c.name} — RDV`); setLocation(clientAddress(c)); }
     else { setTitle(adminTag); setLocation(""); }
   };
 

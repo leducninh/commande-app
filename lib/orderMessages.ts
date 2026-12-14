@@ -1,7 +1,8 @@
 // lib/orderMessages.ts
 // Messages en attente sur les commandes des clients du commercial (chatter
-// Odoo) : tout message d'un autre (service client, collègue) sur une commande
-// d'un de SES clients apparaît sur l'accueil, cité (@) ou non.
+// Odoo) : seuls les fils où un autre (service client, collègue) CITE le
+// commercial (@Nom du DC) apparaissent sur l'accueil — retours DC du 14/12/2026
+// (avant : tout message, cité ou non).
 // Un fil est « en attente » tant que le dernier message n'est pas du
 // commercial. Il disparaît quand il est traité : le commercial répond (depuis
 // la fiche commande), ou le marque « Traité » (mémorisé sur l'appareil).
@@ -68,7 +69,7 @@ export async function loadPendingThreads(session: odoo.OdooSession, days = 30): 
       count: 1, mentioned: cites(m),
     });
   }
-  // Citations (@) en premier, puis les plus récents.
-  return Array.from(threads.values()).filter(t => t.order)
-    .sort((a, b) => Number(b.mentioned) - Number(a.mentioned) || b.last.date.localeCompare(a.last.date));
+  // Seulement les fils où le commercial est cité (@), les plus récents d'abord.
+  return Array.from(threads.values()).filter(t => t.order && t.mentioned)
+    .sort((a, b) => b.last.date.localeCompare(a.last.date));
 }
