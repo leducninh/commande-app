@@ -3178,13 +3178,7 @@ function ClientStep({ session, onSelect, onImportBon, onOpenPlanning, onToast, d
             style={{ flexShrink: 0, width: 50, display: "flex", alignItems: "center", justifyContent: "center", background: locMode ? C.teal : C.white, border: `1.5px solid ${locMode ? C.teal : C.border}`, borderRadius: 14, cursor: locLoading ? "default" : "pointer", boxShadow: C.shadowMd, color: locMode ? "#fff" : C.textSec }}>
             {locLoading ? "…" : <Icon name="pin" size={20} />}
           </button>
-          {/* Bon reçu du client : le client est retrouvé d'après le document */}
-          <button onClick={onImportBon}
-            title="Importer un bon de commande (PDF ou photo)"
-            aria-label="Importer un bon de commande"
-            style={{ flexShrink: 0, width: 50, display: "flex", alignItems: "center", justifyContent: "center", background: C.white, border: `1.5px solid ${C.border}`, borderRadius: 14, cursor: "pointer", boxShadow: C.shadowMd, color: C.textSec }}>
-            <Icon name="file" size={20} />
-          </button>
+          {/* Bouton « Importer un bon de commande » retiré (14/12/2026) : on charge un bon depuis la fiche client (« Charger la commande »). */}
         </div>
 
         {locMode && !locLoading && !locError && (

@@ -8,6 +8,7 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     date: "2026-12-14",
     items: [
+      "Recherche de clients : le bouton « Importer un bon de commande » (à droite de la position) est retiré ; un bon se charge depuis la fiche client (« Charger la commande »).",
       "Retour périmés : « Commandes à joindre » (mêmes commandes que la saisie : confirmées pas encore livrées, ou devis « Validé DC ») — les commandes cochées sont jointes au BC de reprise (champ « Commandes jointes » des deux côtés + note interne), aussi quand on complète un « échange à faire ». Pas pour un avoir.",
       "Préparer le RDV : les offres « Marcel & Fils » ne sont proposées qu'aux adhérents du réseau Marcel & Fils (Adhérent réseau de la fiche ou de la maison mère).",
       "Préparer le RDV : quantités proposées des MEA à partir de 2 par produit, puis de 1 en 1 (− repasse à 0 sous 2).",
