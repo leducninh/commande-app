@@ -3,6 +3,7 @@ import { useState, useEffect } from "react";
 import * as odoo from "@/lib/odoo";
 import * as sync from "@/lib/sync";
 import * as perimes from "@/lib/perimes";
+import { loadJoinableOrders, linkJoinedOrders, type JoinableOrder } from "@/lib/joinOrders";
 import { applyPricelist } from "@/lib/pricing";
 
 const C = {
@@ -89,6 +90,25 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
   const [pending, setPending] = useState<any[]>([]);
   const loadPending = () => { perimes.pendingExchanges(session, client.id).then(setPending).catch(() => setPending([])); };
   useEffect(() => { loadPending(); }, [client.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Commandes à joindre au BC de reprise (même filtre que la saisie de commande :
+  // confirmées pas encore livrées, ou devis « Validé DC ») — retours DC du 14/12/2026.
+  const [joinable, setJoinable] = useState<JoinableOrder[]>([]);
+  const [joinIds, setJoinIds] = useState<number[]>([]);
+  const [showJoin, setShowJoin] = useState(false);
+  useEffect(() => {
+    let alive = true; setJoinable([]); setJoinIds([]);
+    loadJoinableOrders(session, client).then(r => { if (alive) setJoinable(r); }).catch(() => {});
+    return () => { alive = false; };
+  }, [session, client.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Après création (ou complément) du BC de reprise : lien des deux côtés + notes.
+  const joinTo = async (orderId: number) => {
+    const joined = joinable.filter(o => joinIds.includes(o.id));
+    if (!joined.length) return;
+    const { mainName, problems, hasField } = await linkJoinedOrders(session, orderId, joined, client.name, true);
+    if (problems.length) onToast(`Commandes jointes : ${problems.join(" ; ")}`, "error");
+    else onToast(`${joined.length} commande${joined.length > 1 ? "s" : ""} jointe${joined.length > 1 ? "s" : ""} à ${mainName} : ${joined.map(o => o.name).join(", ")}${hasField ? "" : " (note interne ; champ « Commandes jointes » absent)"}`, "success");
+    setJoinIds([]); setShowJoin(false);
+  };
   // BC dont on complète l'échange (valeur reprise = −total du BC).
   const [completing, setCompleting] = useState<{ id: number; name: string; value: number } | null>(null);
   // Historique déroulant : fermé par défaut, lignes de tous les BC chargées à l'ouverture.
@@ -349,6 +369,7 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
       await perimes.completeExchange(session, completing.id, exchanges, perimeType);
       setLastResult({ orderName: completing.name, pickingName: null, stockError: "", kind: "completed" });
       onToast(`Échange ajouté au BC ${completing.name}`, "success");
+      await joinTo(completing.id);
       setExchanges([]); setCompleting(null); setMode("return");
       loadPending(); loadRecent();
     } catch (e: any) {
@@ -388,6 +409,8 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
       const doc = how === "refund" ? `Avoir ${res.orderName} (brouillon)` : `BC ${res.orderName}`;
       onToast(res.pickingName ? `${doc} + transfert ${res.pickingName}` : `${doc} — transfert rebut en échec`,
         res.pickingName && !res.refundError ? "success" : "info");
+      // Avoir : pas de BC, rien à joindre.
+      if (how !== "refund") await joinTo(res.orderId);
       loadRecent(); loadPending();
     } catch (e: any) {
       // Erreur RÉSEAU → mise en file, rejouée au retour du réseau.
@@ -399,7 +422,7 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
           setReturns([]); setExchanges([]);
           setLastResult({ orderName: "en attente d'envoi", pickingName: null,
             stockError: "Hors ligne — la reprise partira automatiquement au retour du réseau." });
-          onToast("Hors ligne — reprise enregistrée, envoi automatique au retour du réseau", "info");
+          onToast(joinIds.length ? "Hors ligne — reprise enregistrée (envoi auto), mais commandes NON jointes : à joindre dans Odoo" : "Hors ligne — reprise enregistrée, envoi automatique au retour du réseau", "info");
         } catch {
           onToast("Hors ligne et mise en file impossible — ne quitte pas cet écran", "error");
         }
@@ -788,6 +811,51 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
                 </button>
               ))}
             </div>
+          </div>
+        )}
+
+        {/* Commandes à joindre au BC de reprise (pas pour un avoir) */}
+        {joinable.length > 0 && (
+          <div style={{ background: C.white, border: `1px solid ${joinIds.length ? C.tealMid : C.border}`, borderRadius: 14, padding: "10px 14px", marginBottom: 12 }}>
+            <button onClick={() => setShowJoin(v => !v)}
+              style={{ width: "100%", display: "flex", alignItems: "center", gap: 8, background: "none", border: "none", padding: 0, cursor: "pointer", fontFamily: "inherit", textAlign: "left" as const }}>
+              <span style={{ flex: 1, fontSize: 13, fontWeight: 800, color: joinIds.length ? C.tealDark : C.text }}>
+                Commandes à joindre ({joinable.length}){joinIds.length ? ` · ${joinIds.length} jointe${joinIds.length > 1 ? "s" : ""}` : ""}
+              </span>
+              <span style={{ color: C.muted, fontSize: 15, transform: showJoin ? "rotate(90deg)" : "none", transition: "transform 0.2s" }}>›</span>
+            </button>
+            {showJoin && (
+              <div style={{ marginTop: 8 }}>
+                <div style={{ fontSize: 11.5, color: C.muted, marginBottom: 8 }}>Confirmées pas encore livrées, ou devis « Validé DC ». Coche celles à joindre au BC de reprise (pas pour un avoir).</div>
+                <div style={{ display: "flex", flexDirection: "column" as const, gap: 6 }}>
+                  {joinable.map(o => {
+                    const on = joinIds.includes(o.id);
+                    return (
+                      <label key={o.id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 10px", borderRadius: 10, border: `1px solid ${on ? C.tealMid : C.border}`, background: on ? C.tealSoft : C.bg, cursor: "pointer" }}>
+                        <input type="checkbox" checked={on} onChange={() => setJoinIds(ids => on ? ids.filter(x => x !== o.id) : [...ids, o.id])}
+                          style={{ width: 20, height: 20, accentColor: C.teal, flexShrink: 0 }} />
+                        <span style={{ flex: 1, minWidth: 0 }}>
+                          <a href={perimes.odooRecordUrl(session, "sale.order", o.id)} target="_blank" rel="noreferrer" onClick={e => e.stopPropagation()}
+                            style={{ display: "block", fontSize: 12.5, fontWeight: 800, color: C.teal }}>{o.name}</a>
+                          <span style={{ display: "block", fontSize: 11, color: C.muted }}>
+                            {String(o.date_order || "").slice(0, 10).split("-").reverse().join("/")}
+                            {o.state === "sale" ? " · confirmée" : " · devis Validé DC"}
+                            {Array.isArray(o.user_id) ? ` · ${o.user_id[1]}` : ""}
+                          </span>
+                          {(o._type || o.client_order_ref) && (
+                            <span style={{ display: "block", fontSize: 11, fontWeight: 700, color: C.textSec }}>
+                              {[o._type, o.client_order_ref && `Réf. ${o.client_order_ref}`].filter(Boolean).join(" · ")}
+                            </span>
+                          )}
+                          {o._note && <span title={o._note} style={{ display: "block", fontSize: 11, fontStyle: "italic", color: C.orange, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" as const }}>{o._note}</span>}
+                        </span>
+                        <span style={{ fontSize: 12.5, fontWeight: 800, color: C.tealDark, flexShrink: 0 }}>{fmt(o.amount_total || 0)}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
         )}
 

@@ -42,7 +42,8 @@ import * as geo from "@/lib/geo";
 import { apiUrl } from "@/lib/apiBase";
 import * as loyalty from "@/lib/loyalty";
 import { PriceItem, sortPriceItems, applyPricelist, resolveBaseLists } from "@/lib/pricing";
-import { descToText, routeUrls, stripRouteLinks, messageText } from "@/lib/text";
+import { descToText, routeUrls, stripRouteLinks } from "@/lib/text";
+import { loadJoinableOrders, linkJoinedOrders } from "@/lib/joinOrders";
 import { dedupeClients, NOT_SUPPLIER, getMineOnly, setMineOnly, mineDomain, isMine, ClientScope, cachedOwnDocsOnly, fetchOwnDocsOnly, scopeDomain, matchesScope, isProspect } from "@/lib/clients";
 import { eventOnDay, ALLDAY_FIELDS, linkedPartnerId } from "@/lib/calendar";
 import { pickClientAmong } from "@/lib/clients";
@@ -892,38 +893,9 @@ export default function OrderScreen({ session, onBack, onToast, desktop }: Props
     let cancelled = false;
     (async () => {
       try {
-        const family = await resolveClientFamily(session, client).catch(() => [client.id]);
-        // Type de commande, référence client et note interne : le détail de la
-        // commande d'un coup d'œil, sans ouvrir Odoo (retours DC du 14/12/2026).
-        const meta = await orderMeta(session).catch(() => null);
-        const extra = [meta?.typeField, meta?.internalNoteField].filter((f): f is string => !!f);
-        const rows = await odoo.searchRead(session, "sale.order",
-          // Commandes à joindre : confirmées pas encore livrées, ou devis « Validé DC ».
-          [["partner_id", "child_of", family],
-           "|", "&", ["state", "=", "sale"], ["delivery_status", "=", "pending"],
-                "&", ["state", "=", "draft"], ["tag_ids.name", "ilike", "Validé DC"],
-           "|", ["client_order_ref", "=", false], ["client_order_ref", "not like", "PERIM-"]],
-          ["id", "name", "date_order", "amount_total", "user_id", "state", "client_order_ref", ...extra], 30, "date_order desc");
-        const typeOf = (o: any) => {
-          const v = meta?.typeField ? o[meta.typeField] : null;
-          if (Array.isArray(v)) return String(v[1] || "");
-          return v ? String(meta?.typeOptions.find(t => t.value === v)?.label || v) : "";
-        };
-        // Note interne : champ dédié s'il existe, sinon dernière note du chatter
-        // (hors message automatique « Devis créé dans Flow »).
-        const noteBy = new Map<number, string>();
-        if (meta?.internalNoteField) rows.forEach((o: any) => { const t = messageText(String(o[meta.internalNoteField!] || "")).trim(); if (t) noteBy.set(o.id, t); });
-        else if (rows.length) {
-          const msgs = await odoo.searchRead(session, "mail.message",
-            [["model", "=", "sale.order"], ["res_id", "in", rows.map((o: any) => o.id)], ["message_type", "=", "comment"], ["subtype_id.internal", "=", true]],
-            ["res_id", "body"], 200, "id desc").catch(() => []);
-          for (const m of msgs) {
-            if (noteBy.has(m.res_id)) continue;
-            const t = messageText(String(m.body || "")).replace(/\s+/g, " ").trim();
-            if (t && !/^Devis créé dans Flow/.test(t)) noteBy.set(m.res_id, t);
-          }
-        }
-        if (!cancelled) setPendingOrders(rows.map((o: any) => ({ ...o, _type: typeOf(o), _note: noteBy.get(o.id) || "" })));
+        // Confirmées pas encore livrées, ou devis « Validé DC » (lib/joinOrders).
+        const rows = await loadJoinableOrders(session, client);
+        if (!cancelled) setPendingOrders(rows);
       } catch { /* hors ligne : pas d'info, pas de pastille */ }
     })();
     return () => { cancelled = true; };
@@ -1599,37 +1571,9 @@ export default function OrderScreen({ session, onBack, onToast, desktop }: Props
       // soit le circuit (avant, hors logistique directe, seul le chatter de la
       // nouvelle commande les citait — et rien n'apparaissait sur les jointes).
       if (joined.length) {
-        const mainName = (await odoo.searchRead(session, "sale.order", [["id", "=", mainId]], ["name"], 1).catch(() => []))[0]?.name || `#${mainId}`;
-        const jm = await orderMeta(session).catch(() => null);
-        const problems: string[] = [];
-        // Champ « Commandes jointes » : la nouvelle commande sur chaque jointe.
-        if (jm?.joinedField && jm.joinedKind === "text") {
-          // Chaque jointe reçoit les numéros des autres commandes du groupe (ajoutés à ce qu'elle avait déjà).
-          const cur = await odoo.searchRead(session, "sale.order", [["id", "in", joined.map(o => o.id)]], ["id", jm.joinedField], 0).catch(() => [] as any[]);
-          for (const o of joined) {
-            const had = String(cur.find((r: any) => r.id === o.id)?.[jm.joinedField] || "").split(/[,;\s]+/).filter(Boolean);
-            const all = Array.from(new Set([...had, mainName, ...joined.filter(x => x.id !== o.id).map(x => x.name)]));
-            await odoo.write(session, "sale.order", [o.id], { [jm.joinedField]: all.join(", ") })
-              .catch((e: any) => problems.push(`${o.name} : champ non écrit (${e?.message || e})`));
-          }
-        } else if (jm?.joinedField) {
-          await odoo.write(session, "sale.order", joined.map(o => o.id), { [jm.joinedField]: [[4, mainId]] })
-            .catch((e: any) => problems.push(`lien non écrit (${e?.message || e})`));
-        }
-        // Note interne sur chaque commande jointe, et rappel sur la nouvelle.
-        const others = (o: any) => [mainName, ...joined.filter(x => x.id !== o.id).map(x => x.name)].join(", ");
-        for (const o of joined) {
-          await odoo.callMethod(session, "sale.order", "message_post", [[o.id]], {
-            body: `Jointe à la commande <strong>${mainName}</strong> (${client.name}) — à expédier ensemble avec ${others(o)}.`,
-            message_type: "comment", subtype_xmlid: "mail.mt_note", body_is_html: true,
-          }).catch((e: any) => problems.push(`${o.name} : note non ajoutée (${e?.message || e})`));
-        }
-        await odoo.callMethod(session, "sale.order", "message_post", [[mainId]], {
-          body: `Commandes jointes : <strong>${joined.map(o => o.name).join(", ")}</strong> — à expédier ensemble.`,
-          message_type: "comment", subtype_xmlid: "mail.mt_note", body_is_html: true,
-        }).catch(() => {});
+        const { mainName, problems, hasField } = await linkJoinedOrders(session, mainId, joined, client.name);
         if (problems.length) onToast(`Commandes jointes : ${problems.join(" ; ")}`, "error");
-        else onToast(`${joined.length} commande${joined.length > 1 ? "s" : ""} jointe${joined.length > 1 ? "s" : ""} à ${mainName} : ${joined.map(o => o.name).join(", ")}${jm?.joinedField ? "" : " (note interne ; champ « Commandes jointes » absent)"}`, "success");
+        else onToast(`${joined.length} commande${joined.length > 1 ? "s" : ""} jointe${joined.length > 1 ? "s" : ""} à ${mainName} : ${joined.map(o => o.name).join(", ")}${hasField ? "" : " (note interne ; champ « Commandes jointes » absent)"}`, "success");
         setJoinIds([]);
       }
 
