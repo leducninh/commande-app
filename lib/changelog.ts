@@ -8,6 +8,15 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     date: "2026-12-14",
     items: [
+      "Préparer le RDV : les offres « Marcel & Fils » ne sont proposées qu'aux adhérents du réseau Marcel & Fils (Adhérent réseau de la fiche ou de la maison mère).",
+      "Préparer le RDV : quantités proposées des MEA à partir de 2 par produit, puis de 1 en 1 (− repasse à 0 sous 2).",
+      "Préparer le RDV : nouvelles rubriques « Périmés en attente » (BC de reprise encore en devis, dont « Échange à faire ») et « Historique des notes » (Notes DC de la fiche).",
+      "Panier : bouton commentaire sur chaque ligne (articles et gratuités), ex. « offert pour Marie » — ajouté sous la description de la ligne dans le devis.",
+      "Note client : boutons « G » (gras) et « Surligner » ; aperçu avant d'enregistrer, mise en forme gardée dans les Notes DC de la fiche.",
+      "Historique, onglet Gratuités : filtre Testeurs / Miniatures / Échantillons / Autres.",
+      "Brouillons : le nombre de produits ne compte plus les commentaires ni les lignes à 0, et le nombre d'unités est affiché.",
+      "Panier avec seulement des gratuités (0 €) : le devis peut maintenant être créé.",
+      "Commandes à joindre : seulement les commandes confirmées pas encore livrées et les devis « Validé DC » ; type de commande, référence client et note interne affichés pour chaque commande.",
       "Planning : le titre d'un RDV commence par le nom du client (« Client — RDV »), pour le repérer d'abord dans l'agenda.",
       "Panier : « Note pour la commande » devient « Note interne » (publiée dans le chatter du devis, non imprimée).",
       "Catalogue : pour les échantillons, seul le bouton cadeau (offrir) est proposé — plus de quantité payante.",

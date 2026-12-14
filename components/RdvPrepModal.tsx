@@ -6,11 +6,14 @@ import LogoutButton from "@/components/LogoutButton";
 import HomeButton from "@/components/HomeButton";
 import { useEffect, useMemo, useState } from "react";
 import * as odoo from "@/lib/odoo";
-import { loadRdvPrep, type RdvPrep, type PrepCampaign } from "@/lib/rdvPrep";
+import { loadRdvPrep, meaMin, type RdvPrep, type PrepCampaign } from "@/lib/rdvPrep";
 import { savePlan, saveLocalPlan, saveLocalPlanTemplate, planKey, type Plan } from "@/lib/meaTracking";
 import { buildBdc, downloadBlob, loadBdcImages } from "@/lib/bdcExcel";
 import { saleStep } from "@/lib/productFields";
 import { useExit, TubeLoader, Sk, CountUp } from "@/components/motion";
+import SafeHtml from "@/components/SafeHtml";
+import { recentReprises, pendingExchanges, odooRecordUrl } from "@/lib/perimes";
+import { CLIENT_NOTES_FIELD } from "@/lib/sync";
 
 const C = {
   bg: "#f4f6f9", white: "#fff", text: "#0f172a", textSec: "#334155", muted: "#7d8ca3", border: "#e2e8f0",
@@ -54,6 +57,26 @@ export default function RdvPrepModal({ session, client, onClose: onCloseProp, on
   const [open, setOpen] = useState<string | null>(null);
   const [edits, setEdits] = useState<Record<string, Record<number, number>>>({});   // campagne → produit → quantité
   const [variantSel, setVariantSel] = useState<Record<string, number>>({});        // campagne → variante (modèle) du BDC
+
+  // Historique des notes DC (champ HTML de la fiche) et périmés en attente (BC de
+  // reprise encore en devis) : lus à part, sans ralentir la préparation.
+  const [notes, setNotes] = useState<string | null>(null);
+  const [perimes, setPerimes] = useState<{ id: number; name: string; date: string; amount: number; later: boolean }[] | null>(null);
+  useEffect(() => {
+    let alive = true;
+    odoo.searchRead(session, "res.partner", [["id", "=", client.id]], [CLIENT_NOTES_FIELD], 1)
+      .then(r => { if (alive) setNotes(String(r[0]?.[CLIENT_NOTES_FIELD] || "")); })
+      .catch(() => { if (alive) setNotes(""); });
+    Promise.all([recentReprises(session, client.id, 50), pendingExchanges(session, client.id).catch(() => [])])
+      .then(([rows, later]) => {
+        if (!alive) return;
+        const lat = new Set(later.map((o: any) => o.id));
+        setPerimes(rows.filter((o: any) => o.state === "draft" || o.state === "sent")
+          .map((o: any) => ({ id: o.id, name: String(o.name), date: String(o.date_order || "").slice(0, 10), amount: Number(o.amount_total) || 0, later: lat.has(o.id) })));
+      })
+      .catch(() => { if (alive) setPerimes([]); });
+    return () => { alive = false; };
+  }, [session, client]);
 
   useEffect(() => {
     let alive = true;
@@ -285,6 +308,8 @@ export default function RdvPrepModal({ session, client, onClose: onCloseProp, on
                             <tbody>
                               {pc.products.map(p => {
                                 const v = qtyOf(pc, p.product.id, p.proposal); const step = saleStep(p.product);
+                                // 0 → 2 (minimum) → 3 → 4… ; sous le minimum, retour à 0.
+                                const min = meaMin(p.product);
                                 return (
                                   <tr key={p.product.id} style={{ borderTop: `1px solid ${C.border}` }}>
                                     <td style={{ padding: "6px" }}>
@@ -300,9 +325,9 @@ export default function RdvPrepModal({ session, client, onClose: onCloseProp, on
                                     <td style={{ padding: "6px", textAlign: "right", color: p.n < p.n1 ? C.orange : C.green }}>{q(p.n)}</td>
                                     <td style={{ padding: "6px" }}>
                                       <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 4 }}>
-                                        <button onClick={() => setQty(pc, p.product.id, v - step)} style={stepBtn(C.redSoft, C.red)}>−</button>
+                                        <button onClick={() => setQty(pc, p.product.id, v - step < min ? 0 : v - step)} style={stepBtn(C.redSoft, C.red)}>−</button>
                                         <span key={v} className="qty-pop" style={{ minWidth: 30, textAlign: "center", fontWeight: 800, color: C.tealDark }}>{v}</span>
-                                        <button onClick={() => setQty(pc, p.product.id, v + step)} style={stepBtn(C.tealSoft, C.teal)}>+</button>
+                                        <button onClick={() => setQty(pc, p.product.id, v < min ? min : v + step)} style={stepBtn(C.tealSoft, C.teal)}>+</button>
                                       </div>
                                     </td>
                                   </tr>
@@ -335,6 +360,31 @@ export default function RdvPrepModal({ session, client, onClose: onCloseProp, on
                 </div>
               );
             })}
+          </div>
+
+          {/* Périmés en attente : BC de reprise encore en devis (dont « Échange à faire ») */}
+          <SectionTitle>Périmés en attente</SectionTitle>
+          <div style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 14, padding: "10px 14px", marginBottom: 22 }}>
+            {perimes == null ? <div style={{ fontSize: 12.5, color: C.muted }}>Lecture…</div>
+              : perimes.length === 0 ? <div style={{ fontSize: 12.5, color: C.muted }}>Aucun retour de périmés en attente.</div>
+              : perimes.map(p => (
+                <a key={p.id} href={odooRecordUrl(session, "sale.order", p.id)} target="_blank" rel="noreferrer"
+                  style={{ display: "flex", alignItems: "center", gap: 10, padding: "6px 0", borderTop: `1px solid ${C.border}`, textDecoration: "none", color: C.text, fontSize: 13 }}>
+                  <span style={{ fontWeight: 800 }}>{p.name}</span>
+                  <span style={{ color: C.muted }}>{p.date ? new Date(`${p.date}T12:00:00`).toLocaleDateString("fr-FR") : ""}</span>
+                  {p.later && <span style={{ fontSize: 10.5, fontWeight: 800, color: C.orange, background: C.orangeSoft, borderRadius: 999, padding: "1px 8px" }}>Échange à faire</span>}
+                  <span style={{ flex: 1 }} />
+                  <span style={{ fontWeight: 700 }}>{eur2(p.amount)}</span>
+                </a>
+              ))}
+          </div>
+
+          {/* Historique des notes DC (champ de la fiche client, la plus récente en tête) */}
+          <SectionTitle>Historique des notes</SectionTitle>
+          <div style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 14, padding: "10px 14px", marginBottom: 22, maxHeight: 320, overflowY: "auto", fontSize: 13, lineHeight: 1.5, color: C.textSec }}>
+            {notes == null ? <span style={{ color: C.muted }}>Lecture…</span>
+              : !notes.trim() ? <span style={{ color: C.muted }}>Aucune note.</span>
+              : <SafeHtml html={notes} />}
           </div>
 
         </>}

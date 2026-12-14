@@ -42,7 +42,7 @@ import * as geo from "@/lib/geo";
 import { apiUrl } from "@/lib/apiBase";
 import * as loyalty from "@/lib/loyalty";
 import { PriceItem, sortPriceItems, applyPricelist, resolveBaseLists } from "@/lib/pricing";
-import { descToText, routeUrls, stripRouteLinks } from "@/lib/text";
+import { descToText, routeUrls, stripRouteLinks, messageText } from "@/lib/text";
 import { dedupeClients, NOT_SUPPLIER, getMineOnly, setMineOnly, mineDomain, isMine, ClientScope, cachedOwnDocsOnly, fetchOwnDocsOnly, scopeDomain, matchesScope, isProspect } from "@/lib/clients";
 import { eventOnDay, ALLDAY_FIELDS, linkedPartnerId } from "@/lib/calendar";
 import { pickClientAmong } from "@/lib/clients";
@@ -131,7 +131,7 @@ interface Props {
 // DEFINITIVE * », couleur ocr_highlight du module Odoo d'import).
 // freeType : ligne de MEA envoyée avec un « Type de gratuité » (article MEA code 7,
 // 1re ligne de la MEA dans le panier, à 0 €) — contrôle de stock comme les autres.
-interface CartItem { product: any; qty: number; unitPrice: number; priceLocked?: boolean; bonBrut?: number; bonRemise?: number; seq?: number; group?: string; note?: "line_note" | "line_section"; lineName?: string; highlight?: string; freeType?: string; }
+interface CartItem { product: any; qty: number; unitPrice: number; priceLocked?: boolean; bonBrut?: number; bonRemise?: number; seq?: number; group?: string; note?: "line_note" | "line_section"; lineName?: string; highlight?: string; freeType?: string; comment?: string; }
 const noStockCheck = (i: { product: any }) => isSeparatorProduct(i.product);
 
 // Lignes du panier dans l'ordre d'ajout (paniers anciens sans seq : en tête).
@@ -213,7 +213,52 @@ interface GiftItem {
   off?: boolean; highlight?: string; fullDiscountPrice?: number;
   afterIdx?: number;   // gratuité de MEA : nb de lignes du modèle avant elle (place dans le devis)
   afterProductId?: number;   // UG d'un bon chargé : juste après la ligne payante de cet article
+  comment?: string;   // commentaire de ligne (« offert pour Marie »), ajouté à la description
 }
+
+// Commentaire de ligne (retours DC du 14/12/2026) : ajouté sous la description
+// de la ligne du devis (« [code] Nom » + retour à la ligne + commentaire).
+// Type de produit d'une gratuité d'après « [code] Nom » (historique des gratuités).
+function giftProductKind(display: string): "testeur" | "miniature" | "echantillon" | "autre" {
+  const code = ((/^\[([^\]]+)\]/.exec(display || "") || [])[1] || "").replace(/\s/g, "").toUpperCase();
+  if (/^L?40/.test(code) || /miniature/i.test(display)) return "miniature";
+  if (/^L?5/.test(code) || /[ée]chantillon/i.test(display)) return "echantillon";
+  if (/^3/.test(code) || /testeur/i.test(display)) return "testeur";
+  return "autre";
+}
+
+// Résumé d'un brouillon : articles réellement commandés (quantité > 0, hors lignes
+// de commentaire / section) et nombre d'unités. Avant : toutes les clés du panier,
+// commentaires et lignes à 0 des MEA compris.
+function draftSummary(cart: Record<number, CartItem>): string {
+  const items = Object.values(cart || {}).filter(i => !i.note && (i.qty || 0) > 0);
+  const units = items.reduce((s, i) => s + (i.qty || 0), 0);
+  return `${items.length} produit${items.length > 1 ? "s" : ""} · ${units} unité${units > 1 ? "s" : ""}`;
+}
+
+function lineLabel(product: any, base?: string): string {
+  return base || (product?.default_code ? `[${product.default_code}] ${product.name}` : String(product?.name || ""));
+}
+function withComment(product: any, comment: string | undefined, base?: string): { name?: string } {
+  const c = (comment || "").trim();
+  if (!c) return base ? { name: base } : {};
+  return { name: `${lineLabel(product, base)}\n${c}` };
+}
+function askComment(current?: string): string | null {
+  const v = window.prompt("Commentaire de la ligne (ex. « offert pour Marie ») — vide pour l'effacer :", current || "");
+  return v == null ? null : v.trim();
+}
+// Bouton « commentaire » d'une ligne + texte du commentaire (affichés à côté du nom).
+function CommentBtn({ comment, onChange, size = 22 }: { comment?: string; onChange: (c: string) => void; size?: number }) {
+  return (
+    <button onClick={e => { e.stopPropagation(); const v = askComment(comment); if (v != null) onChange(v); }}
+      title={comment ? `Commentaire : ${comment} — modifier` : "Ajouter un commentaire sur cette ligne (ex. « offert pour Marie »)"}
+      style={{ flexShrink: 0, width: size, height: size, padding: 0, borderRadius: 6, border: "none", cursor: "pointer", background: comment ? C.orangeSoft : "transparent", color: comment ? C.orange : C.muted, display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
+      <Icon name="note" size={Math.round(size * 0.55)} />
+    </button>
+  );
+}
+const commentText = (c?: string) => c ? <span style={{ marginLeft: 6, fontSize: 10.5, fontStyle: "italic", fontWeight: 600, color: C.orange }}>« {c} »</span> : null;
 
 // Quantité offerte non couverte par le stock prévisionnel : le stock sert d'abord
 // la ligne payante du même article, puis la gratuité.
@@ -848,11 +893,37 @@ export default function OrderScreen({ session, onBack, onToast, desktop }: Props
     (async () => {
       try {
         const family = await resolveClientFamily(session, client).catch(() => [client.id]);
+        // Type de commande, référence client et note interne : le détail de la
+        // commande d'un coup d'œil, sans ouvrir Odoo (retours DC du 14/12/2026).
+        const meta = await orderMeta(session).catch(() => null);
+        const extra = [meta?.typeField, meta?.internalNoteField].filter((f): f is string => !!f);
         const rows = await odoo.searchRead(session, "sale.order",
-          [["partner_id", "child_of", family], ["state", "in", ["draft", "sent"]],
+          // Commandes à joindre : confirmées pas encore livrées, ou devis « Validé DC ».
+          [["partner_id", "child_of", family],
+           "|", "&", ["state", "=", "sale"], ["delivery_status", "=", "pending"],
+                "&", ["state", "=", "draft"], ["tag_ids.name", "ilike", "Validé DC"],
            "|", ["client_order_ref", "=", false], ["client_order_ref", "not like", "PERIM-"]],
-          ["id", "name", "date_order", "amount_total", "user_id", "state"], 30, "date_order desc");
-        if (!cancelled) setPendingOrders(rows);
+          ["id", "name", "date_order", "amount_total", "user_id", "state", "client_order_ref", ...extra], 30, "date_order desc");
+        const typeOf = (o: any) => {
+          const v = meta?.typeField ? o[meta.typeField] : null;
+          if (Array.isArray(v)) return String(v[1] || "");
+          return v ? String(meta?.typeOptions.find(t => t.value === v)?.label || v) : "";
+        };
+        // Note interne : champ dédié s'il existe, sinon dernière note du chatter
+        // (hors message automatique « Devis créé dans Flow »).
+        const noteBy = new Map<number, string>();
+        if (meta?.internalNoteField) rows.forEach((o: any) => { const t = messageText(String(o[meta.internalNoteField!] || "")).trim(); if (t) noteBy.set(o.id, t); });
+        else if (rows.length) {
+          const msgs = await odoo.searchRead(session, "mail.message",
+            [["model", "=", "sale.order"], ["res_id", "in", rows.map((o: any) => o.id)], ["message_type", "=", "comment"], ["subtype_id.internal", "=", true]],
+            ["res_id", "body"], 200, "id desc").catch(() => []);
+          for (const m of msgs) {
+            if (noteBy.has(m.res_id)) continue;
+            const t = messageText(String(m.body || "")).replace(/\s+/g, " ").trim();
+            if (t && !/^Devis créé dans Flow/.test(t)) noteBy.set(m.res_id, t);
+          }
+        }
+        if (!cancelled) setPendingOrders(rows.map((o: any) => ({ ...o, _type: typeOf(o), _note: noteBy.get(o.id) || "" })));
       } catch { /* hors ligne : pas d'info, pas de pastille */ }
     })();
     return () => { cancelled = true; };
@@ -1152,7 +1223,7 @@ export default function OrderScreen({ session, onBack, onToast, desktop }: Props
       const back = slot && Object.values(prev).some(i => i.group === slot.group) ? slot : undefined;
       if (!cur) delete removedSlots.current[product.id];
       const seq = cur?.seq ?? back?.seq ?? nextSeq();
-      return { ...prev, [product.id]: { ...(cur?.freeType ? { freeType: cur.freeType } : {}), product, qty, unitPrice: price, seq, group: cur ? cur.group : group ?? back?.group, ...(extra || {}) } };
+      return { ...prev, [product.id]: { ...(cur?.freeType ? { freeType: cur.freeType } : {}), ...(cur?.comment ? { comment: cur.comment } : {}), product, qty, unitPrice: price, seq, group: cur ? cur.group : group ?? back?.group, ...(extra || {}) } };
     });
   };
 
@@ -1166,6 +1237,9 @@ export default function OrderScreen({ session, onBack, onToast, desktop }: Props
   };
   const setNoteText = (id: number, text: string) => {
     setCart(prev => prev[id] ? { ...prev, [id]: { ...prev[id], product: { ...prev[id].product, name: text } } } : prev);
+  };
+  const setLineComment = (id: number, comment: string) => {
+    setCart(prev => prev[id] ? { ...prev, [id]: { ...prev[id], comment: comment || undefined } } : prev);
   };
 
   // Reprendre le brouillon proposé pour le client qu'on vient de sélectionner
@@ -1322,7 +1396,7 @@ export default function OrderScreen({ session, onBack, onToast, desktop }: Props
               // Remise TOUJOURS envoyée (même 0) : sans elle, Odoo y met la remise
               // de la liste de prix du client, en plus d'un prix déjà remisé.
               discount: disc,
-              ...(item.lineName ? { name: item.lineName } : {}),
+              ...withComment(item.product, item.comment, item.lineName),
               ...(item.freeType ? { type_gratuit: item.freeType } : {}),
               ...hl,
               ...extra,
@@ -1339,7 +1413,7 @@ export default function OrderScreen({ session, onBack, onToast, desktop }: Props
           ...(g.highlight && imp?.line.has("ocr_highlight") ? { ocr_highlight: g.highlight } : {}),
         };
         const price = g.fullDiscountPrice ?? applyPricelist(g.product.lst_price || 0, g.product.id, g.product.product_tmpl_id?.[0] || 0, priceItems, Math.max(1, g.qty));
-        return [[0, 0, { ...base, product_uom_qty: g.qty, price_unit: price, discount: 100 }]];
+        return [[0, 0, { ...base, product_uom_qty: g.qty, price_unit: price, discount: 100, ...withComment(g.product, g.comment) }]];
       };
       // Gratuités placées comme dans le panier (placeGifts) : celles d'une MEA dans
       // son bloc, les UG d'un bon chargé après leur article payant ; le reste en fin.
@@ -1697,7 +1771,7 @@ export default function OrderScreen({ session, onBack, onToast, desktop }: Props
             {showPending && (
               <div style={{ position: "absolute" as const, top: 42, right: 0, width: 340, zIndex: 320, background: C.white, borderRadius: 14, boxShadow: C.shadowXl, border: `1px solid ${C.border}`, padding: 12 }}>
                 <div style={{ fontSize: 13, fontWeight: 800, color: C.text, marginBottom: 2 }}>Commandes en attente</div>
-                <div style={{ fontSize: 11.5, color: C.muted, marginBottom: 10 }}>Saisies pour ce client, pas encore transmises. Coche celles à joindre à la commande en cours.</div>
+                <div style={{ fontSize: 11.5, color: C.muted, marginBottom: 10 }}>Confirmées pas encore livrées, ou devis « Validé DC ». Coche celles à joindre à la commande en cours.</div>
                 <div style={{ display: "flex", flexDirection: "column" as const, gap: 6, maxHeight: 300, overflowY: "auto" as const }}>
                   {pendingOrders.map(o => {
                     const on = joinIds.includes(o.id);
@@ -1717,6 +1791,16 @@ export default function OrderScreen({ session, onBack, onToast, desktop }: Props
                             {String(o.date_order || "").slice(0, 10).split("-").reverse().join("/")}
                             {Array.isArray(o.user_id) ? ` · ${o.user_id[1]}` : ""}
                           </span>
+                          {(o._type || o.client_order_ref) && (
+                            <span style={{ display: "block", fontSize: 11, fontWeight: 700, color: C.textSec }}>
+                              {[o._type, o.client_order_ref && `Réf. ${o.client_order_ref}`].filter(Boolean).join(" · ")}
+                            </span>
+                          )}
+                          {o._note && (
+                            <span title={o._note} style={{ display: "block", fontSize: 11, fontStyle: "italic", color: C.orange, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" as const }}>
+                              {o._note}
+                            </span>
+                          )}
                         </span>
                         <span style={{ fontSize: 12.5, fontWeight: 800, color: C.tealDark, flexShrink: 0 }}>{fmtPrice(o.amount_total || 0)}</span>
                         {/* Voir le contenu sans quitter l'app */}
@@ -1898,7 +1982,7 @@ export default function OrderScreen({ session, onBack, onToast, desktop }: Props
               Brouillon en attente pour ce client
             </div>
             <div style={{ fontSize: 11, color: "#92400e" }}>
-              {Object.keys(resumePrompt.cart).length} produit{Object.keys(resumePrompt.cart).length > 1 ? "s" : ""} · sauvegardé {fmtDate(resumePrompt.savedAt)}
+              {draftSummary(resumePrompt.cart)} · sauvegardé {fmtDate(resumePrompt.savedAt)}
             </div>
           </div>
           <button onClick={acceptResumePrompt}
@@ -1962,7 +2046,7 @@ export default function OrderScreen({ session, onBack, onToast, desktop }: Props
               <div key={clientId} style={{ padding: "12px 18px", borderBottom: `1px solid ${C.border}`, display: "flex", alignItems: "center", gap: 10 }}>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontSize: 13, fontWeight: 700, color: C.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" as const }}>{d.client?.name}</div>
-                  <div style={{ fontSize: 11, color: C.muted }}>{Object.keys(d.cart).length} produit{Object.keys(d.cart).length > 1 ? "s" : ""} · {fmtDate(d.savedAt)}</div>
+                  <div style={{ fontSize: 11, color: C.muted }}>{draftSummary(d.cart)} · {fmtDate(d.savedAt)}</div>
                 </div>
                 <button onClick={() => resumeDraftFromPanel(d)} style={{ padding: "6px 10px", background: C.teal, color: "#fff", border: "none", borderRadius: 8, fontSize: 11, fontWeight: 700, cursor: "pointer", fontFamily: "inherit", flexShrink: 0 }}>Reprendre</button>
                 <button onClick={() => deleteDraftFromPanel(clientId)} style={{ padding: "6px 10px", background: "transparent", color: C.muted, border: `1px solid ${C.border}`, borderRadius: 8, fontSize: 11, cursor: "pointer", fontFamily: "inherit", flexShrink: 0 }}>✕</button>
@@ -2047,7 +2131,7 @@ export default function OrderScreen({ session, onBack, onToast, desktop }: Props
           eventDiscount={eventDiscount} setEventDiscount={setEventDiscount}
           shipping={directLogistics ? shippingPlan : null} onChangeExpedition={setWantedExpedition}
           minShipDate={!directLogistics && offerShipDate ? shippingPlan?.expedition ?? null : null}
-          onAddNote={addNote} onNoteText={setNoteText}
+          onAddNote={addNote} onNoteText={setNoteText} onLineComment={setLineComment}
           groupDiscounts={groupDiscounts} setGroupDiscounts={setGroupDiscounts}
           orderType={orderType} setOrderType={setOrderType} clientRef={clientRef} setClientRef={setClientRef} orderSource={orderSource} setOrderSource={setOrderSource} offerIds={offerIds} setOfferIds={setOfferIds} autoOffers={autoOffers}
           onTemplateApplied={(name, info) => setTemplateInfo(prev => ({ ...prev, [name]: info }))}
@@ -3534,6 +3618,9 @@ function ClientHistory({ session, client }: { session: odoo.OdooSession; client:
   const [giftQuotas, setGiftQuotas] = useState<Record<string, number> | null>(null);
   const [giftYearLines, setGiftYearLines] = useState<{ label: string; qty: number; lines: number; detail: { product: string; qty: number; order: string; date: string }[] }[]>([]);
   const [giftOpen, setGiftOpen] = useState<string | null>(null);
+  // Filtre par type de produit (retours DC du 14/12/2026), d'après la référence
+  // « [code] Nom » : 3… testeur, 40… / L40… miniature, 5… / L5… échantillon.
+  const [giftKind, setGiftKind] = useState<"all" | "testeur" | "miniature" | "echantillon" | "autre">("all");
   const [giftTypes, setGiftTypes] = useState<sync.FreeType[]>([]);
 
   useEffect(() => {
@@ -3922,7 +4009,16 @@ function ClientHistory({ session, client }: { session: odoo.OdooSession; client:
                 <div style={{ textAlign: "center" as const, color: C.muted, padding: 24, fontSize: 13 }}>Aucune gratuité sur des commandes confirmées en {year}</div>
               ) : (
                 <div className="stagger" style={{ display: "flex", flexDirection: "column" as const, gap: 6 }}>
-                  {giftYearLines.map(g => {
+                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap" as const, marginBottom: 4 }}>
+                    {([["all", "Tous"], ["testeur", "Testeurs"], ["miniature", "Miniatures"], ["echantillon", "Échantillons"], ["autre", "Autres"]] as const).map(([k, l]) => (
+                      <button key={k} onClick={() => setGiftKind(k)}
+                        style={{ height: 28, padding: "0 12px", borderRadius: 999, border: `1.5px solid ${giftKind === k ? C.green : C.border}`, background: giftKind === k ? C.greenSoft : C.white, color: giftKind === k ? C.green : C.textSec, fontSize: 12, fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}>{l}</button>
+                    ))}
+                  </div>
+                  {giftYearLines.map(g0 => {
+                    const detail = giftKind === "all" ? g0.detail : g0.detail.filter(d => giftProductKind(d.product) === giftKind);
+                    if (!detail.length) return null;
+                    const g = { ...g0, detail, qty: detail.reduce((s, d) => s + d.qty, 0), lines: detail.length };
                     const isOpen = giftOpen === g.label;
                     return (
                       <div key={g.label} style={{ background: C.greenSoft, border: `1px solid ${C.green}33`, borderRadius: 10, overflow: "hidden" }}>
@@ -4002,10 +4098,11 @@ function ClientHistory({ session, client }: { session: odoo.OdooSession; client:
 // ═══════════════════════════════════════════════════════════════════════════
 // Vue liste du panier : largeurs des colonnes, partagées par l'en-tête et les lignes.
 const LV = { code: 66, ean: 104, qty: 100, brut: 66, remise: 54, net: 66, total: 74, x: 30 };
-function CatalogStep({ session, loyaltyPrograms, cart, onQtyChange, freeItems, onValidate, submitting, note, setNote, client, priceItems, onToast, appliedPromos, giftItems, setGiftItems, freeTypes, eventDiscount, setEventDiscount, shipping, minShipDate, onChangeExpedition, onAddNote, onNoteText, groupDiscounts, setGroupDiscounts, orderType, setOrderType, clientRef, setClientRef, orderSource, setOrderSource, offerIds, setOfferIds, autoOffers, onTemplateApplied, onRenameGroup, onClearCart, pendingQuote, onPendingQuoteDone }: {
+function CatalogStep({ session, loyaltyPrograms, cart, onQtyChange, freeItems, onValidate, submitting, note, setNote, client, priceItems, onToast, appliedPromos, giftItems, setGiftItems, freeTypes, eventDiscount, setEventDiscount, shipping, minShipDate, onChangeExpedition, onAddNote, onNoteText, onLineComment, groupDiscounts, setGroupDiscounts, orderType, setOrderType, clientRef, setClientRef, orderSource, setOrderSource, offerIds, setOfferIds, autoOffers, onTemplateApplied, onRenameGroup, onClearCart, pendingQuote, onPendingQuoteDone }: {
   loyaltyPrograms: loyalty.LoyaltyProgram[];
   onAddNote: (text: string, kind?: "line_note" | "line_section", group?: string) => void;
   onNoteText: (id: number, text: string) => void;
+  onLineComment: (id: number, comment: string) => void;
   groupDiscounts: Record<string, number>; setGroupDiscounts: React.Dispatch<React.SetStateAction<Record<string, number>>>;
   orderType: string | number | ""; setOrderType: (v: string | number | "") => void;
   clientRef: string; setClientRef: (v: string) => void;
@@ -4803,8 +4900,10 @@ function CatalogStep({ session, loyaltyPrograms, cart, onQtyChange, freeItems, o
                     {inline && <span style={{ color: C.green, display: "inline-flex", flexShrink: 0 }}><Icon name="gift" size={12} /></span>}
                     {inline ? <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{g.product.name}</span> : g.product.name}
                     {g.product.default_code && <span style={{ marginLeft: 6, fontSize: 9.5, fontWeight: 500, fontFamily: "monospace", color: C.muted }}>{g.product.default_code}</span>}
+                    {commentText(g.comment)}
                   </span>
                   {inline && <span style={{ flex: 1 }} />}
+                  <CommentBtn comment={g.comment} onChange={c => setGiftItems(prev => prev.map((x, j) => j === i ? { ...x, comment: c || undefined } : x))} size={30} />
                   <div style={{ display: "flex", alignItems: "center", gap: 2, flexShrink: 0 }}>
                     <button onClick={() => setGiftItems(prev => prev.map((x, j) => j === i ? { ...x, qty: Math.max(0, x.qty - 1) } : x))}
                       style={{ width: 34, height: 34, borderRadius: 8, background: C.redSoft, border: "none", cursor: "pointer", color: C.red, fontSize: 16, fontWeight: 700, lineHeight: 1, padding: 0 }}>−</button>
@@ -4849,9 +4948,10 @@ function CatalogStep({ session, loyaltyPrograms, cart, onQtyChange, freeItems, o
           {freeTypes.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
         </select>
         <span style={{ flex: 1, minWidth: 0, fontSize: 12, fontWeight: 600, color: C.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" as const, textDecoration: active ? "none" : "line-through" }}>
-          {g.product.name}
+          {g.product.name}{commentText(g.comment)}
           {short > 0 && <span style={{ marginLeft: 6, fontSize: 10.5, fontWeight: 700, color: C.red }}>Rupture : {short} manquant{short > 1 ? "s" : ""}</span>}
         </span>
+        <CommentBtn comment={g.comment} onChange={c => setGiftItems(prev => prev.map((x, j) => j === i ? { ...x, comment: c || undefined } : x))} />
         <div style={{ width: LV.qty, justifyContent: "center", display: "flex", alignItems: "center", gap: 3, flexShrink: 0 }}>
           <button onClick={() => setGiftQty(g.qty - 1)} style={{ width: 26, height: 24, borderRadius: 6, padding: 0, lineHeight: 1, background: C.redSoft, border: "none", cursor: "pointer", color: C.red, fontSize: 17, fontWeight: 700 }}>−</button>
           <span key={g.qty} className="qty-pop" style={{ minWidth: 38, height: 24, boxSizing: "border-box" as const, borderRadius: 6, border: `1px solid ${C.border}`, background: "#fff", display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: 12, fontWeight: 800, color: C.text }}>{g.qty}</span>
@@ -4870,6 +4970,9 @@ function CatalogStep({ session, loyaltyPrograms, cart, onQtyChange, freeItems, o
   const giftPlacement = placeGifts(shownCartItems, cartWords.length ? []
     : onlyRuptures ? giftItems.filter(g => giftActive(g, cart) && g.qty > 0 && giftShortage(g, cart) > 0) : giftItems);
   const cartCount = cartItems.reduce((s, i) => s + i.qty, 0);
+  // Panier « vide » : ni article payant ni gratuité active. Une commande de
+  // gratuités seules (panier à 0 €) se crée (retours DC du 14/12/2026).
+  const cartEmpty = cartCount === 0 && !giftItems.some(g => g.qty > 0 && giftActive(g, cart));
   const cartTotal = cartItems.reduce((s, i) => s + i.qty * i.unitPrice, 0);
   const freeCount = freeItems.reduce((s, i) => s + i.qty, 0);
   const lineDiscounts = loyalty.computeLineDiscounts(appliedPromos, promoCart(cart));
@@ -5385,7 +5488,7 @@ function CatalogStep({ session, loyaltyPrograms, cart, onQtyChange, freeItems, o
         )}
         {/* Liste articles */}
         <div style={{ flex: 1, overflowY: "auto" as const, padding: listView ? "2px 10px 4px" : "10px 12px" }}>
-          {cartItems.length === 0 ? (
+          {cartItems.length === 0 ? (giftItems.length > 0 ? null :
             <div className="fade-in" style={{ textAlign: "center", padding: "32px 12px", color: C.muted }}>
               <div style={{ marginBottom: 8 }}><Icon name="cart" size={28} color={C.border} /></div>
               <div style={{ fontSize: 12 }}>Ajoute des produits</div>
@@ -5493,7 +5596,8 @@ function CatalogStep({ session, loyaltyPrograms, cart, onQtyChange, freeItems, o
                       style={{ width: 8, height: 8, borderRadius: "50%", flexShrink: 0, background: stockOk ? C.green : C.red }} />
                     <span style={{ width: LV.code, flexShrink: 0, fontSize: 10.5, fontFamily: "monospace", color: C.muted, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" as const }}>{item.product.default_code}</span>
                     <span style={{ width: LV.ean, flexShrink: 0, fontSize: 10.5, fontFamily: "monospace", color: C.muted, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" as const }}>{item.product.barcode ? <Ean code={item.product.barcode} /> : ""}</span>
-                    <span style={{ flex: 1, minWidth: 0, fontSize: 12, fontWeight: 600, color: C.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" as const }}>{item.product.name}</span>
+                    <span style={{ flex: 1, minWidth: 0, fontSize: 12, fontWeight: 600, color: C.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" as const }}>{item.product.name}{commentText(item.comment)}</span>
+                    <CommentBtn comment={item.comment} onChange={c => onLineComment(item.product.id, c)} />
                     {Array.isArray(item.product.x_offre_produit_id) && <OfferTag name={item.product.x_offre_produit_id[1]} />}
                     <div style={{ width: LV.qty, justifyContent: "center", display: "flex", alignItems: "center", gap: 3, flexShrink: 0 }}>
                       <button onClick={() => onQtyChange(item.product, item.qty - 1)} disabled={codeLocked} style={{ width: 26, height: 24, borderRadius: 6, padding: 0, lineHeight: 1, background: C.redSoft, border: "none", cursor: codeLocked ? "default" : "pointer", color: C.red, fontSize: 17, fontWeight: 700, visibility: codeLocked ? "hidden" : "visible" }}>−</button>
@@ -5554,14 +5658,17 @@ function CatalogStep({ session, loyaltyPrograms, cart, onQtyChange, freeItems, o
                       <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" as const, fontSize: 12.5, fontWeight: 600, color: C.text }}>
                         {item.product.name}
                         {refs && <span style={{ marginLeft: 6, fontSize: 10, fontWeight: 500, fontFamily: "monospace", color: C.muted }}>{refs}</span>}
+                        {commentText(item.comment)}
                       </span>
+                      <CommentBtn comment={item.comment} onChange={c => onLineComment(item.product.id, c)} size={30} />
                       {offer}{disc}{qtyCtl}{total}{remove}
                     </div>
                   ) : (
                     <div title={tip} style={{ padding: "5px 0 5px 4px", borderBottom: `1px solid ${C.border}` }}>
                       <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                         {dot}
-                        <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" as const, fontSize: 13, fontWeight: 600, color: C.text }}>{item.product.name}</span>
+                        <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" as const, fontSize: 13, fontWeight: 600, color: C.text }}>{item.product.name}{commentText(item.comment)}</span>
+                        <CommentBtn comment={item.comment} onChange={c => onLineComment(item.product.id, c)} size={30} />
                         {offer}
                         {remove}
                       </div>
@@ -5807,10 +5914,10 @@ function CatalogStep({ session, loyaltyPrograms, cart, onQtyChange, freeItems, o
             {/* Le bouton annonce la mise en file AVANT la validation quand on est hors
                  ligne — pas de surprise après coup. */}
             {/* Le check s'ouvre d'office : la création se confirme depuis le check */}
-            <button onClick={() => setShowCheck("validate")} disabled={submitting || cartCount === 0}
-              style={{ width: slim ? 240 : "100%", flexShrink: 0, padding: recapOpen ? "14px 0" : slim ? "10px 0" : "11px 0", background: cartCount === 0 ? "rgba(255,255,255,0.12)" : submitting ? "rgba(94,234,212,0.4)" : "#2dd4bf", color: cartCount === 0 ? "rgba(255,255,255,0.4)" : "#0f172a", border: "none", borderRadius: 999, fontSize: 14, fontWeight: 800, cursor: cartCount === 0 ? "default" : "pointer", fontFamily: "inherit", transition: "all 0.2s" }}>
+            <button onClick={() => setShowCheck("validate")} disabled={submitting || cartEmpty}
+              style={{ width: slim ? 240 : "100%", flexShrink: 0, padding: recapOpen ? "14px 0" : slim ? "10px 0" : "11px 0", background: cartEmpty ? "rgba(255,255,255,0.12)" : submitting ? "rgba(94,234,212,0.4)" : "#2dd4bf", color: cartEmpty ? "rgba(255,255,255,0.4)" : "#0f172a", border: "none", borderRadius: 999, fontSize: 14, fontWeight: 800, cursor: cartEmpty ? "default" : "pointer", fontFamily: "inherit", transition: "all 0.2s" }}>
               {submitting ? "Création…"
-                : cartCount === 0 ? "Panier vide"
+                : cartEmpty ? "Panier vide"
                 : !navOnline ? "Enregistrer hors ligne · envoi auto"
                 : `Créer le devis${freeItems.length > 0 ? " + BC gratuit" : ""} →`}
             </button>

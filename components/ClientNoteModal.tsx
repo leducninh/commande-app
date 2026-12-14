@@ -3,7 +3,7 @@ import { useState, useEffect, useRef } from "react";
 import { useExit } from "@/components/motion";
 import * as odoo from "@/lib/odoo";
 import * as sync from "@/lib/sync";
-import { descToText } from "@/lib/text";
+import SafeHtml from "@/components/SafeHtml";
 
 const C = {
   bg: "#f8fafc", white: "#fff", text: "#0f172a", textSec: "#334155",
@@ -17,6 +17,14 @@ const C = {
 // chatter. Chaque note est ajoutée EN TÊTE avec sa date et son auteur ; les
 // notes précédentes, saisies dans l'app ou dans Odoo, sont conservées.
 const escapeHtml = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+// Mise en forme de la note (retours DC du 14/12/2026) : **gras** et ==surligné==,
+// posés par les boutons sous la zone de saisie, convertis en HTML à l'enregistrement.
+export function noteToHtml(t: string): string {
+  return escapeHtml(t)
+    .replace(/\*\*([\s\S]+?)\*\*/g, "<strong>$1</strong>")
+    .replace(/==([\s\S]+?)==/g, '<mark style="background-color:#fef08a">$1</mark>')
+    .replace(/\n/g, "<br/>");
+}
 
 interface Props {
   session: odoo.OdooSession;
@@ -31,7 +39,17 @@ export default function ClientNoteModal({ session, client, onClose: onCloseProp,
   const [text, setText] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const [pastNotes, setPastNotes] = useState("");   // contenu actuel des Notes DC, en texte
+  const [pastNotes, setPastNotes] = useState("");   // contenu actuel des Notes DC (HTML)
+  const areaRef = useRef<HTMLTextAreaElement | null>(null);
+  // Encadre la sélection (ou insère un modèle à compléter) avec la marque de mise en forme.
+  const wrap = (mark: string) => {
+    const el = areaRef.current; if (!el) return;
+    const a = el.selectionStart ?? text.length, b = el.selectionEnd ?? text.length;
+    const sel = text.slice(a, b) || "texte";
+    const next = text.slice(0, a) + mark + sel + mark + text.slice(b);
+    setText(next);
+    requestAnimationFrame(() => { el.focus(); el.setSelectionRange(a + mark.length, a + mark.length + sel.length); });
+  };
   const [loadingHistory, setLoadingHistory] = useState(true);
 
   const [recording, setRecording] = useState(false);
@@ -43,7 +61,7 @@ export default function ClientNoteModal({ session, client, onClose: onCloseProp,
     (async () => {
       try {
         const rows = await odoo.searchRead(session, "res.partner", [["id", "=", client.id]], [sync.CLIENT_NOTES_FIELD], 1);
-        setPastNotes(descToText(String(rows[0]?.[sync.CLIENT_NOTES_FIELD] || "")).trim());
+        setPastNotes(String(rows[0]?.[sync.CLIENT_NOTES_FIELD] || "").trim());
       } catch {}
       setLoadingHistory(false);
     })();
@@ -126,7 +144,7 @@ export default function ClientNoteModal({ session, client, onClose: onCloseProp,
       const now = new Date();
       const stamp = `${now.toLocaleDateString("fr-FR")} ${now.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}`;
       const html = `<p><strong>${stamp} — ${escapeHtml(session.name || "")}</strong><br/>`
-        + `${escapeHtml(text.trim()).replace(/\n/g, "<br/>")}</p>`;
+        + `${noteToHtml(text.trim())}</p>`;
       try {
         await sync.prependHtmlField(session, "res.partner", client.id, sync.CLIENT_NOTES_FIELD, html);
         onToast("Note ajoutée aux Notes DC de la fiche client", "success");
@@ -169,8 +187,8 @@ export default function ClientNoteModal({ session, client, onClose: onCloseProp,
           ) : pastNotes ? (
             <div style={{ marginBottom: 16 }}>
               <div style={{ fontSize: 11, fontWeight: 700, color: C.muted, textTransform: "uppercase" as const, letterSpacing: "0.05em", marginBottom: 8 }}>Notes DC</div>
-              <div style={{ background: C.bg, borderRadius: 10, padding: "10px 12px", maxHeight: 200, overflowY: "auto" as const, fontSize: 12.5, color: C.textSec, lineHeight: 1.5, whiteSpace: "pre-wrap" as const }}>
-                {pastNotes}
+              <div style={{ background: C.bg, borderRadius: 10, padding: "10px 12px", maxHeight: 200, overflowY: "auto" as const, fontSize: 12.5, color: C.textSec, lineHeight: 1.5 }}>
+                <SafeHtml html={pastNotes} />
               </div>
             </div>
           ) : (
@@ -183,6 +201,7 @@ export default function ClientNoteModal({ session, client, onClose: onCloseProp,
 
           <div style={{ position: "relative" as const }}>
             <textarea
+              ref={areaRef}
               value={text}
               onChange={e => setText(e.target.value)}
               placeholder="Compte rendu de visite, informations utiles sur ce client…"
@@ -196,6 +215,22 @@ export default function ClientNoteModal({ session, client, onClose: onCloseProp,
               </button>
             )}
           </div>
+          {/* Mise en forme : sélectionner le texte puis Gras / Surligner */}
+          <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 6 }}>
+            <button type="button" onClick={() => wrap("**")} title="Gras : sélectionne le texte puis appuie"
+              style={{ height: 30, padding: "0 12px", borderRadius: 8, border: `1px solid ${C.border}`, background: C.white, cursor: "pointer", fontFamily: "inherit", fontSize: 13, fontWeight: 900, color: C.text }}>G</button>
+            <button type="button" onClick={() => wrap("==")} title="Surligner : sélectionne le texte puis appuie"
+              style={{ height: 30, padding: "0 10px", borderRadius: 8, border: `1px solid ${C.border}`, background: C.white, cursor: "pointer", fontFamily: "inherit", fontSize: 12.5, fontWeight: 700, color: C.text }}>
+              <span style={{ background: "#fef08a", padding: "0 4px", borderRadius: 3 }}>Surligner</span>
+            </button>
+            <span style={{ fontSize: 11, color: C.muted }}>Sélectionne un passage puis choisis la mise en forme.</span>
+          </div>
+          {/(\*\*|==)/.test(text) && (
+            <div style={{ marginTop: 8, background: C.bg, borderRadius: 10, padding: "8px 12px", fontSize: 12.5, color: C.textSec, lineHeight: 1.5 }}>
+              <div style={{ fontSize: 10.5, fontWeight: 700, color: C.muted, textTransform: "uppercase" as const, letterSpacing: "0.05em", marginBottom: 4 }}>Aperçu</div>
+              <SafeHtml html={noteToHtml(text)} />
+            </div>
+          )}
           {recording && <div className="reveal" style={{ fontSize: 12, color: C.red, fontWeight: 700, marginTop: 6 }}>● REC — parle normalement, relis puis « Enregistrer »</div>}
           {!speechSupported && <div style={{ fontSize: 11, color: C.muted, marginTop: 6 }}>Dictée non disponible sur ce navigateur (utilise Safari, Chrome ou l'app iPad) — saisie au clavier.</div>}
         </div>

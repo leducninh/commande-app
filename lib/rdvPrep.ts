@@ -7,7 +7,7 @@
 //     achats N-1 du client et les paliers (variantes) des modèles de devis ;
 //   • plus grosses baisses par produit (quantités à date N vs N-1).
 import * as odoo from "@/lib/odoo";
-import { resolveClientFamily } from "@/lib/perimes";
+import { resolveClientFamily, loadAdherentReseau } from "@/lib/perimes";
 import { caDateFields } from "@/lib/salesStats";
 import { loadCampaigns, clientPlans, planKey, TEMPLATE_START_FIELD, FAMILLE_FIELD, hasFamilleField, meaTargets, clientKind, nameFits, type MeaCampaign, type Plan, type TrackingModel } from "@/lib/meaTracking";
 import { templateLineMeta } from "@/lib/orderOffers";
@@ -147,7 +147,10 @@ function splitCode(label: string) {
   const m = /^\s*\[([^\]]+)\]\s*([\s\S]*)$/.exec(label);
   return m ? { code: m[1], name: m[2] } : { code: "", name: label };
 }
-const snap = (p: any, q: number) => { const s = saleStep(p); return q <= 0 ? 0 : Math.max(s, Math.round(q / s) * s); };
+const snap = (p: any, q: number) => { const s = saleStep(p); return q <= 0 ? 0 : Math.max(meaMin(p), Math.round(q / s) * s); };
+// Proposition MEA : 2 unités minimum par produit proposé, puis de 1 en 1 (pas de
+// vente de l'article s'il est plus grand) — retours DC du 14/12/2026.
+export const meaMin = (p: any) => Math.max(2, saleStep(p));
 
 // ── Modèles de devis d'une campagne → produits mis en avant, kit, variantes ──
 export interface TemplateCtx { tLines: any[]; tlm: { discount?: string; freeType?: string }; pMap: Map<number, any>; templates: any[]; minQty?: Map<number, number> }   // minQty : modèle → quantité minimum de sa « Remise et Fidélité »
@@ -263,6 +266,7 @@ function proposeFor(base: CampaignBase, chosen: PrepVariant, n1Map: Map<number, 
     products.forEach(x => { x.proposal = x.templateQty || snap(x.product, x.n1); });
     reason = single ? `Quantités libres (pas de palier dans l'offre) : proposition d'après les achats ${y - 1} du client.` : `Variante « ${vName} » : quantités libres, d'après les achats ${y - 1}.`;
   }
+  products.forEach(x => { if (x.proposal > 0 && x.proposal < meaMin(x.product)) x.proposal = meaMin(x.product); });
   return { chosen, reason, products, free };
 }
 
@@ -400,7 +404,7 @@ export async function loadRdvPrep(session: odoo.OdooSession, client: any): Promi
 
   // Lectures indépendantes EN PARALLÈLE (avant : l'une après l'autre, ~20 allers-
   // retours avec Odoo) : famille du client, CA à date + tarif, campagnes, suivi MEA.
-  const [family, { caF, cRow }, { campaigns, offersField, offerCampaign, offerRows }, { tracking, plans }] = await Promise.all([
+  const [family, { caF, cRow }, { campaigns, offersField, offerCampaign, offerRows }, { tracking, plans }, reseau] = await Promise.all([
     resolveClientFamily(session, client).catch(() => [client.id]),
     (async () => {
       const [caF, famille] = await Promise.all([caDateFields(session), hasFamilleField(session)]);
@@ -410,7 +414,12 @@ export async function loadRdvPrep(session: odoo.OdooSession, client: any): Promi
     })(),
     loadCampaigns(session),
     clientPlans(session, client.id),
+    loadAdherentReseau(session, client),
   ]);
+  // Offres « Marcel & Fils » (nom de la MEA, de la variante ou du modèle) :
+  // réservées aux adhérents du réseau Marcel & Fils (retours DC du 14/12/2026).
+  const isMF = (name: string) => /marcel/i.test(name || "");
+  const mfOk = isMF(reseau);
   const pricelist = Array.isArray(cRow?.property_product_pricelist) ? String(cRow.property_product_pricelist[1]) : null;
 
   // ── Campagnes + statut pour ce client ──
@@ -436,7 +445,8 @@ export async function loadRdvPrep(session: odoo.OdooSession, client: any): Promi
   // client, même terminée (ex. « ON PACK 2026 » passée par l'AZUR).
   // MEA « Exclusif Institut / Revendeur » : seulement pour ce type de client
   // (champ Famille), sauf si le client l'a déjà prise.
-  const active0 = valid.filter(c => taken.has(c.key) || (c.active && meaTargets(c, cRow)));
+  const mfOnly = (c: MeaCampaign) => isMF(c.key) || (c.offers.length > 0 && c.offers.every(o => isMF(o.variant)));
+  const active0 = valid.filter(c => taken.has(c.key) || (c.active && meaTargets(c, cRow) && (mfOk || !mfOnly(c))));
   // Offres de l'ANNÉE EN COURS seulement : un modèle de devis de la campagne
   // (archivé compris) a sa « Date début » (x_studio_date_debut_1) dans l'année.
   const active = await currentYearCampaigns(session, active0, y);
@@ -458,12 +468,12 @@ export async function loadRdvPrep(session: odoo.OdooSession, client: any): Promi
   const dropped = new Set<number>();
   for (const c of active) {
     const tpls = variantTemplates(templates, c);
-    const unfit = tpls.filter(tp => !nameFits(String(tp.name || ""), kind));
+    const unfit = tpls.filter(tp => !nameFits(String(tp.name || ""), kind) || (!mfOk && isMF(String(tp.name || ""))));
     if (unfit.length < tpls.length) unfit.forEach(tp => dropped.add(tp.id));
   }
   const ctx: TemplateCtx = { tLines, tlm, pMap, minQty, templates: templates.filter(tp => !dropped.has(tp.id)) };
   const prepCampaigns: PrepCampaign[] = active.map(c0 => {
-    const fit = c0.offers.filter(o => nameFits(o.variant, kind));
+    const fit = c0.offers.filter(o => nameFits(o.variant, kind) && (mfOk || !isMF(o.variant)));
     const c = fit.length ? { ...c0, offers: fit } : c0;
     const t = taken.get(c.key);
     const base = campaignBase(ctx, c);
