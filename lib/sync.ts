@@ -5,6 +5,7 @@
 //  2. Lecture cache-first : renvoie les données locales quand on est hors ligne.
 //  3. Rejeu de la file de commandes créées hors ligne vers Odoo au retour réseau.
 
+import { versionLabel } from "@/components/VersionFooter";
 import { refreshShippingProduct } from "@/lib/franco";
 import * as odoo from "@/lib/odoo";
 import { FLOW_FIELD, hasFlowField } from "@/lib/flowFlag";
@@ -444,14 +445,17 @@ export async function transmitJoined(
 // « note », imprimé en bas du devis). Portée dans le payload sous CHATTER_KEY,
 // retirée avant la création — aussi pour les commandes rejouées hors ligne.
 export const CHATTER_KEY = "__chatter_note";
+// Version de Flow au moment de la SAISIE (gardée dans le payload : une commande
+// rejouée hors ligne garde la version qui l'a saisie), écrite dans le chatter.
+export const VERSION_KEY = "__flow_version";
 export async function createOrder(session: odoo.OdooSession, payload: any): Promise<number> {
-  const { [CHATTER_KEY]: text, ...vals } = payload;
+  const { [CHATTER_KEY]: text, [VERSION_KEY]: version, ...vals } = payload;
   if (await hasFlowField(session)) vals[FLOW_FIELD] = true;
   // Sans le message automatique « Devis créé » d'Odoo : remplacé par « Devis créé
   // dans Flow », 1re ligne du chatter.
   const id = await odoo.callMethod(session, "sale.order", "create", [vals], { context: { mail_create_nolog: true } });
   await odoo.callMethod(session, "sale.order", "message_post", [[id]],
-    { body: "Devis créé dans Flow", message_type: "notification", subtype_xmlid: "mail.mt_note" }).catch(() => {});
+    { body: `Devis créé dans Flow (${version || versionLabel()})`, message_type: "notification", subtype_xmlid: "mail.mt_note" }).catch(() => {});
   if (text && String(text).trim()) {
     const html = String(text).trim().split("\n").map(l => l.replace(/&/g, "&amp;").replace(/</g, "&lt;")).join("<br/>");
     await odoo.callMethod(session, "sale.order", "message_post", [[id]],

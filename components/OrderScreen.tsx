@@ -30,7 +30,7 @@ import { onIncomingFile } from "@/lib/incomingFile";
 import { needsShippingFee, shippingProduct, SHIPPING_FEE_HT, FRANCO_HT } from "@/lib/franco";
 import OrderCheck from "@/components/OrderCheck";
 import OrderDetailModal from "@/components/OrderDetailModal";
-import VersionFooter from "@/components/VersionFooter";
+import VersionFooter, { versionLabel } from "@/components/VersionFooter";
 import RdvPrepModal from "@/components/RdvPrepModal";
 import OrderMessages from "@/components/OrderMessages";
 import PortalOrders from "@/components/PortalOrders";
@@ -1362,6 +1362,7 @@ export default function OrderScreen({ session, onBack, onToast, desktop }: Props
         ...importVals,
         ...(pricelistId ? { pricelist_id: pricelistId } : {}),
         [sync.CHATTER_KEY]: orderNote,   // note de la commande → chatter (cf. sync.createOrder)
+        [sync.VERSION_KEY]: versionLabel(),   // version de Flow → chatter « Devis créé dans Flow (…) »
         ...tagVals,
         ...shipVals,
         ...joinVals,

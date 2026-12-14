@@ -6,6 +6,12 @@ export interface ChangelogEntry { date: string; items: string[] }
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    date: "2026-12-14",
+    items: [
+      "Devis créés depuis l'app : la 1re ligne du chatter indique la version de Flow qui a saisi la commande — « Devis créé dans Flow (Version … · date) ».",
+    ],
+  },
+  {
     date: "2026-12-11",
     items: [
       "« Charger la commande » aligné sur le module Odoo 19.0.1.67 : bons en page HTML acceptés (affichés à côté des lignes) ; récapitulatif du devis comme dans Odoo — « x/y lignes importées » en vert ou rouge, articles remplacés en orange, ruptures en rouge, modèle Claude puis « Commande chargée depuis … » en dernière ligne.",
