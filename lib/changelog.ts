@@ -8,6 +8,7 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     date: "2026-12-16",
     items: [
+      "Gratuités (bouton cadeau) : le Type de gratuité est choisi avec les mêmes règles que le module Odoo « Automatisation des Gratuités » — frais de port, compte gratuité du client (Pertes et détériorés, WALA Logistique, Maison Dr.Hauschka, eShop, Formation, Interne, Grands Comptes, Matériel Animatrice / DC), Sacs, PLV, commande Réclamation, CHARIOT-ESHOP, Meuble, Kit animation ; Coffre DC sinon. Recalculé si le type de commande change, sauf s'il a été changé à la main.",
       "Catalogue : un article dont le tarif du client est à 0 € n'a plus de quantité payante — seulement le bouton cadeau, comme les échantillons.",
       "Panier : l'intitulé « Référence client » reste affiché dans le champ, même une fois le numéro saisi.",
       "Panier (vue cartes) : « Type de commande » et « Référence client » apparaissent quand on déplie la zone du total.",

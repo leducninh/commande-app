@@ -44,6 +44,7 @@ import * as loyalty from "@/lib/loyalty";
 import { PriceItem, sortPriceItems, applyPricelist, resolveBaseLists } from "@/lib/pricing";
 import { descToText, routeUrls, stripRouteLinks } from "@/lib/text";
 import { loadJoinableOrders, linkJoinedOrders } from "@/lib/joinOrders";
+import { loadGiftAccount, autoFreeType, type GiftAccount } from "@/lib/freeType";
 import { dedupeClients, NOT_SUPPLIER, getMineOnly, setMineOnly, mineDomain, isMine, ClientScope, cachedOwnDocsOnly, fetchOwnDocsOnly, scopeDomain, matchesScope, isProspect } from "@/lib/clients";
 import { eventOnDay, ALLDAY_FIELDS, linkedPartnerId } from "@/lib/calendar";
 import { pickClientAmong } from "@/lib/clients";
@@ -215,6 +216,7 @@ interface GiftItem {
   afterIdx?: number;   // gratuité de MEA : nb de lignes du modèle avant elle (place dans le devis)
   afterProductId?: number;   // UG d'un bon chargé : juste après la ligne payante de cet article
   comment?: string;   // commentaire de ligne (« offert pour Marie »), ajouté à la description
+  autoType?: boolean; // type de gratuité calculé (règles du module Odoo) : recalculé tant qu'il n'est pas changé à la main
 }
 
 // Commentaire de ligne (retours DC du 14/12/2026) : ajouté sous la description
@@ -4268,11 +4270,39 @@ function CatalogStep({ session, loyaltyPrograms, cart, onQtyChange, freeItems, o
   const toggleRecap = () => setRecapOpen(o => { try { localStorage.setItem("wms_recap_open", o ? "0" : "1"); } catch {} return !o; });
   // Type de gratuité appliqué à toutes les gratuités (Coffre DC par défaut).
   const [giftType, setGiftType] = useState(DEFAULT_FREE_TYPE);
+  // Type de gratuité : mêmes règles que le module Odoo « Automatisation des
+  // Gratuités » (lib/freeType) — compte gratuité du client, type de produit, type
+  // de commande. Recalculé tant que le commercial ne l'a pas changé à la main.
+  const [giftAccount, setGiftAccount] = useState<GiftAccount>([]);
+  useEffect(() => {
+    let alive = true; setGiftAccount([]);
+    loadGiftAccount(session, client).then(a => { if (alive) setGiftAccount(a); });
+    return () => { alive = false; };
+  }, [session, client?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const orderTypeLabel = meta?.typeOptions.find(o => o.value === orderType)?.label || "";
+  const typeFor = (p: any) => {
+    const t = autoFreeType(p, giftAccount, orderTypeLabel);
+    return !freeTypes.length || freeTypes.some(x => x.value === t) ? t
+      : freeTypes.some(x => x.value === giftType) ? giftType : "";
+  };
+  useEffect(() => {
+    setGiftItems(prev => {
+      let changed = false;
+      const next = prev.map(g => {
+        if (!g.autoType) return g;
+        const t = typeFor(g.product);
+        if (t === g.type) return g;
+        changed = true; return { ...g, type: t };
+      });
+      return changed ? next : prev;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [giftAccount, orderTypeLabel, freeTypes]);
   const offerGift = (p: any) => {
     setGiftItems(prev => {
       const i = prev.findIndex(g => g.product.id === p.id);
       if (i >= 0) return prev.map((g, j) => j === i ? { ...g, qty: g.qty + 1 } : g);
-      return [...prev, { product: p, qty: 1, type: freeTypes.some(t => t.value === giftType) || !freeTypes.length ? giftType : "" }];
+      return [...prev, { product: p, qty: 1, type: typeFor(p), autoType: true }];
     });
   };
   const [applyingMea, setApplyingMea] = useState<number | null>(null);
@@ -4895,7 +4925,7 @@ function CatalogStep({ session, loyaltyPrograms, cart, onQtyChange, freeItems, o
                   )}
                   {/* Type de gratuité PAR LIGNE (Coffre DC par défaut, Gratuités des offres pour une MEA) */}
                   <select value={g.type} title="Type de gratuité de cette ligne"
-                    onChange={e => setGiftItems(prev => prev.map((x, j) => j === i ? { ...x, type: e.target.value } : x))}
+                    onChange={e => setGiftItems(prev => prev.map((x, j) => j === i ? { ...x, type: e.target.value, autoType: false } : x))}
                     style={{ order: -1, flexShrink: 0, width: g.type ? 96 : "100%", padding: "2px 4px", fontSize: 10, fontWeight: 700, borderRadius: 6, border: `1px solid ${g.type ? C.green + "66" : C.red}`, background: "#fff", color: g.type ? C.green : C.text, fontFamily: "inherit" }}>
                     <option value="">— Type —</option>
                     {freeTypes.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
@@ -4916,7 +4946,7 @@ function CatalogStep({ session, loyaltyPrograms, cart, onQtyChange, freeItems, o
         <span style={{ width: 8, flexShrink: 0, display: "inline-flex", justifyContent: "center", color: short > 0 ? C.red : C.green }}><Icon name="gift" size={10} /></span>
         <span style={{ width: LV.code, flexShrink: 0, fontSize: 10.5, fontFamily: "monospace", color: C.muted, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" as const }}>{g.product.default_code || ""}</span>
         <select value={g.type} title="Type de gratuité de cette ligne"
-          onChange={e => setGiftItems(prev => prev.map((x, j) => j === i ? { ...x, type: e.target.value } : x))}
+          onChange={e => setGiftItems(prev => prev.map((x, j) => j === i ? { ...x, type: e.target.value, autoType: false } : x))}
           style={{ width: LV.ean, flexShrink: 0, height: 22, padding: "0 2px", fontSize: 10.5, fontWeight: 700, borderRadius: 5, border: `1px solid ${g.type ? C.green + "66" : C.red}`, background: "#fff", color: g.type ? C.green : C.red, fontFamily: "inherit" }}>
           <option value="">— Type —</option>
           {freeTypes.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
