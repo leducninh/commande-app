@@ -2197,9 +2197,10 @@ function HomeScreen({ session, onNewOrder, onOpenClient, onToast, initialDate }:
   // Couleur des étiquettes Odoo (calendar.event.type.color, index 1–11 de la
   // palette Odoo) : le planning reprend les couleurs du calendrier Odoo.
   const [tagColors, setTagColors] = useState<Map<number, number>>(new Map());
+  const [tagNames, setTagNames] = useState<Map<number, string>>(new Map());   // activité (étiquette) affichée sur la carte du RDV
   useEffect(() => {
-    odoo.searchRead(session, "calendar.event.type", [], ["id", "color"], 500)
-      .then((rows: any[]) => setTagColors(new Map(rows.map(r => [r.id, Number(r.color) || 0]))))
+    odoo.searchRead(session, "calendar.event.type", [], ["id", "color", "name"], 500)
+      .then((rows: any[]) => { setTagColors(new Map(rows.map(r => [r.id, Number(r.color) || 0]))); setTagNames(new Map(rows.map(r => [r.id, String(r.name || "")]))); })
       .catch(() => {});
   }, [session]);
   const [loading, setLoading] = useState(true);
@@ -2860,10 +2861,19 @@ function HomeScreen({ session, onNewOrder, onOpenClient, onToast, initialDate }:
                               touchAction: cancelled ? "auto" : "none", userSelect: "none" as const, visibility: drag?.id === e.id ? "hidden" as const : "visible" as const,
                               background: cancelled ? "#f8fafc" : col.bg, border: "none", borderLeft: `3px solid ${cancelled ? C.border : ("bar" in col ? col.bar : col.text)}`,
                               borderRadius: 6, padding: "2px 5px", cursor: "pointer", fontFamily: "inherit", textAlign: "left" as const, overflow: "hidden", opacity: cancelled ? 0.6 : 1, zIndex: 1 }}>
-                            <div style={{ fontSize: 9.5, fontWeight: 800, color: cancelled ? C.muted : col.text, whiteSpace: "nowrap" as const, overflow: "hidden", textOverflow: "ellipsis" }}>
-                              {hhmmFR(st)}{eventClient(e) && <span style={{ fontWeight: 600, opacity: 0.85 }}> · {e.name}</span>}{cancelled && " · Annulé"}
-                            </div>
-                            <div style={{ fontSize: 10.5, fontWeight: 700, color: C.text, lineHeight: 1.25, overflow: "hidden", textDecoration: cancelled ? "line-through" : "none" }}>{eventClient(e) || e.name}</div>
+                            {/* Magasin en premier, puis l'activité (étiquette) et l'heure, puis la ville (retours DC du 16/12/2026). */}
+                            {(() => {
+                              const shop = eventShop(e);
+                              const activity = (e.categ_ids || []).map((id: number) => tagNames.get(id)).filter(Boolean).join(", ") || (shop ? e.name : "");
+                              const small = (t: string, color: string, weight = 600) => (
+                                <div style={{ fontSize: 9.5, fontWeight: weight, color, whiteSpace: "nowrap" as const, overflow: "hidden", textOverflow: "ellipsis", lineHeight: 1.25 }}>{t}</div>
+                              );
+                              return <>
+                                <div style={{ fontSize: 10.5, fontWeight: 800, color: C.text, lineHeight: 1.25, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" as const, textDecoration: cancelled ? "line-through" : "none" }}>{shop || e.name}</div>
+                                {small(`${hhmmFR(st)}${activity ? ` · ${activity}` : ""}${cancelled ? " · Annulé" : ""}`, cancelled ? C.muted : col.text)}
+                                {e?._client?.city && small(String(e._client.city), C.textSec, 500)}
+                              </>;
+                            })()}
                           </button>
                         );
                       })}
@@ -3008,6 +3018,12 @@ function eventClient(e: any): string {
   const line = descToText(e?.description || "").match(/Client\s*:\s*(.+)/i)?.[1] || "";
   const name = e?._client?.name || line.replace(/\(.*$/, "").replace(/—.*$/, "").trim();
   return name ? `${name}${e?._client?.city ? ` - ${e._client.city}` : ""}` : "";
+}
+
+// Nom du magasin seul (sans la ville), vide si le RDV n'a pas de client.
+function eventShop(e: any): string {
+  const line = descToText(e?.description || "").match(/Client\s*:\s*(.+)/i)?.[1] || "";
+  return e?._client?.name || line.replace(/\(.*$/, "").replace(/—.*$/, "").trim();
 }
 
 function eventTitle(e: any): string {
