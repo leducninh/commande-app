@@ -8,6 +8,9 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     date: "2026-12-16",
     items: [
+      "Panier : l'intitulé « Référence client » reste affiché dans le champ, même une fois le numéro saisi.",
+      "Panier (vue cartes) : « Type de commande » et « Référence client » apparaissent quand on déplie la zone du total.",
+      "Panier (vue liste) : champ « Source » retiré ; « Type de commande » ne propose plus que « Réassort + Offre » et « Réassort ».",
       "Préparer le RDV : pour un client Marcel & Fils, le palier « Marcel & Fils » d'une MEA, s'il existe, est toujours la proposition (prioritaire sur le palier calculé d'après les achats).",
       "Préparer le RDV, colonne Proposition : + ajoute 1 (de 0, la quantité minimum de l'article — min_qty de la fiche), − retire 1 (sous le minimum, retour à 0).",
       "Planning, vue semaine : sur chaque RDV, le nom du magasin d'abord, puis en petit l'activité (étiquette du RDV), puis la ville ; la colonne d'aujourd'hui n'est plus colorée.",

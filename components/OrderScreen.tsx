@@ -22,7 +22,7 @@ import InvoiceHistory from "@/components/InvoiceHistory";
 import { GLASS, GLASS_PILL } from "@/components/glass";
 import { saleStep, snapQty, optionalProductFields, ppcOf } from "@/lib/productFields";
 import { deliveredMoves, type DeliveredRow } from "@/lib/rdvPrep";
-import { orderMeta, sourceOptions, isMea, isImplantation, offerNames, offerOptions, offerNamesByIds, templateMeta, templateLineMeta, type OrderMeta } from "@/lib/orderOffers";
+import { orderMeta, isMea, isImplantation, offerNames, offerOptions, offerNamesByIds, templateMeta, templateLineMeta, type OrderMeta } from "@/lib/orderOffers";
 import { useCercle15, isCercle15 } from "@/lib/cercle15";
 import { loadBlockingTags, clientBlockingTags, loadClosedDayTags, clientClosedWeekdays, type BlockingTag, type ClosedDayTag } from "@/lib/clientFlags";
 import { planShipping, toOdooDate, toOdooDatetime, isDirectLogistics, type ShippingPlan } from "@/lib/delivery";
@@ -235,6 +235,17 @@ function draftSummary(cart: Record<number, CartItem>): string {
   const items = Object.values(cart || {}).filter(i => !i.note && (i.qty || 0) > 0);
   const units = items.reduce((s, i) => s + (i.qty || 0), 0);
   return `${items.length} produit${items.length > 1 ? "s" : ""} · ${units} unité${units > 1 ? "s" : ""}`;
+}
+
+// Type de commande proposé à la saisie : « Réassort + Offre » puis « Réassort »
+// seulement (16/12/2026). Le type déjà posé (brouillon, commande modifiée) reste
+// affiché s'il est différent ; sans ces deux types dans Odoo, toute la liste.
+function typeChoices<T extends { value: string | number; label: string }>(options: T[], current: string | number | ""): T[] {
+  const key = (l: string) => fold(l).replace(/[^a-z]/g, "");
+  const pick = ["reassortoffre", "reassort"].map(k => options.find(o => key(o.label) === k)).filter((o): o is T => !!o);
+  if (!pick.length) return options;
+  const cur = current !== "" ? options.find(o => o.value === current && !pick.includes(o)) : undefined;
+  return cur ? [...pick, cur] : pick;
 }
 
 function lineLabel(product: any, base?: string): string {
@@ -1299,7 +1310,7 @@ export default function OrderScreen({ session, onBack, onToast, desktop }: Props
       if (m?.typeField && orderType !== "") metaVals[m.typeField] = orderType;
       // Référence client et Source saisies (priment sur celles d'un bon importé).
       if (clientRef.trim()) metaVals.client_order_ref = clientRef.trim();
-      if (orderSource !== "") metaVals.source_id = orderSource;
+      // (Source : champ retiré de la saisie le 16/12/2026, plus envoyée.)
       // Code offre des MEA du panier (ex. SERUM26) → champ « Note interne » de la commande.
       const offerCodes = Array.from(new Set(Object.entries(templateInfo)
         .filter(([g, t]) => t.code && Object.values(cart).some(i => i.group === g)).map(([, t]) => String(t.code))));
@@ -4168,9 +4179,7 @@ function CatalogStep({ session, loyaltyPrograms, cart, onQtyChange, freeItems, o
   const [offers, setOffers] = useState<{ id: number; name: string }[]>([]);
   useEffect(() => {
     orderMeta(session).then(async m => { setMeta(m); setOffers(await offerOptions(session, m)); }).catch(() => {});
-    sourceOptions(session).then(setSources).catch(() => {});
   }, [session]);
-  const [sources, setSources] = useState<{ id: number; name: string }[]>([]);
   // Offres sans nom cochées par erreur (ancienne règle de rapprochement) : retirées.
   useEffect(() => {
     const bad = offerIds.filter(id => offers.some(o => o.id === id && squash(o.name).length < 4));
@@ -5736,7 +5745,6 @@ function CatalogStep({ session, loyaltyPrograms, cart, onQtyChange, freeItems, o
                   shipping ? `Expé. ${shipping.expedition.toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit" })}`
                     : minShipDate && `Expé. à partir du ${minShipDate.toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit" })}`,
                   meta?.typeField && (meta.typeOptions.find(o => o.value === orderType)?.label || "Type ?"),
-                  orderSource !== "" && sources.find(o => o.id === orderSource)?.name,
                   clientRef.trim() && `Réf. ${clientRef.trim()}`,
                   allOffers.length > 0 && `${allOffers.length} offre${allOffers.length > 1 ? "s" : ""}`,
                   note.trim() && "Note",
@@ -5745,27 +5753,25 @@ function CatalogStep({ session, loyaltyPrograms, cart, onQtyChange, freeItems, o
               </span>
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" style={{ flexShrink: 0, transform: recapOpen ? "rotate(180deg)" : "none", transition: "transform 0.2s" }}><path d="M6 15l6-6 6 6"/></svg>
             </button>
-            {/* Type de commande, Source, Référence client : en VUE LISTE seulement (dans la barre du total). */}
-            {listView && (
-              <div style={slim ? { display: "flex", gap: 6, flex: "0 1 auto", minWidth: 0 } : { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 6, marginBottom: 10 }}>
+            {/* Type de commande, Référence client : en vue liste (barre du total), et en vue
+                cartes quand la zone du total est dépliée (16/12/2026). */}
+            {(listView || recapOpen) && (
+              <div style={slim ? { display: "flex", gap: 6, flex: "0 1 auto", minWidth: 0 } : { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 6, marginBottom: 10 }}>
                 {meta?.typeField && (
                   <select value={String(orderType)} title="Type de commande"
                     onChange={e => { const o = meta.typeOptions.find(x => String(x.value) === e.target.value); setOrderType(o ? o.value : ""); }}
                     style={{ width: slim ? 150 : "100%", minWidth: 0, height: slim ? 32 : 34, padding: "0 8px", borderRadius: 10, border: `1px solid ${orderType === "" ? "rgba(251,146,60,0.6)" : "rgba(255,255,255,0.12)"}`, background: "rgba(255,255,255,0.06)", color: "#fff", fontSize: 12, fontFamily: "inherit", colorScheme: "dark" as const }}>
                     <option value="">Type de commande…</option>
-                    {meta.typeOptions.map(o => <option key={String(o.value)} value={String(o.value)}>{o.label}</option>)}
+                    {typeChoices(meta.typeOptions, orderType).map(o => <option key={String(o.value)} value={String(o.value)}>{o.label}</option>)}
                   </select>
                 )}
-                {sources.length > 0 && (
-                  <select value={String(orderSource)} title="Source"
-                    onChange={e => setOrderSource(e.target.value ? Number(e.target.value) : "")}
-                    style={{ width: slim ? 150 : "100%", minWidth: 0, height: slim ? 32 : 34, padding: "0 8px", borderRadius: 10, border: "1px solid rgba(255,255,255,0.12)", background: "rgba(255,255,255,0.06)", color: "#fff", fontSize: 12, fontFamily: "inherit", colorScheme: "dark" as const }}>
-                    <option value="">Source…</option>
-                    {sources.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
-                  </select>
-                )}
-                <input value={clientRef} onChange={e => setClientRef(e.target.value)} placeholder="Référence client (n° de cde)" title="Référence client : n° de commande du client"
-                  style={{ width: slim ? 170 : "100%", minWidth: 0, boxSizing: "border-box" as const, height: slim ? 32 : 34, padding: "0 10px", borderRadius: 10, border: "1px solid rgba(255,255,255,0.12)", background: "rgba(255,255,255,0.06)", color: "#fff", fontSize: 12, fontFamily: "inherit", outline: "none" }} />
+                {/* Champ « Source » retiré de la saisie (16/12/2026). */}
+                {/* « Référence client » toujours visible, même une fois le numéro saisi (16/12/2026). */}
+                <label style={{ position: "relative" as const, display: "block", width: slim ? 260 : "100%", minWidth: 0 }}>
+                  <span style={{ position: "absolute" as const, left: 10, top: "50%", transform: "translateY(-50%)", fontSize: 11.5, fontWeight: 700, color: "rgba(255,255,255,0.55)", pointerEvents: "none" as const, whiteSpace: "nowrap" as const }}>Référence client</span>
+                  <input value={clientRef} onChange={e => setClientRef(e.target.value)} placeholder="n° de cde" title="Référence client : n° de commande du client"
+                    style={{ width: "100%", minWidth: 0, boxSizing: "border-box" as const, height: slim ? 32 : 34, padding: "0 10px 0 120px", borderRadius: 10, border: "1px solid rgba(255,255,255,0.12)", background: "rgba(255,255,255,0.06)", color: "#fff", fontSize: 12, fontFamily: "inherit", outline: "none" }} />
+                </label>
               </div>
             )}
             {recapOpen && <div className="reveal">
