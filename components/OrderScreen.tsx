@@ -237,15 +237,12 @@ function draftSummary(cart: Record<number, CartItem>): string {
   return `${items.length} produit${items.length > 1 ? "s" : ""} · ${units} unité${units > 1 ? "s" : ""}`;
 }
 
-// Type de commande proposé à la saisie : « Réassort + Offre » puis « Réassort »
-// seulement (16/12/2026). Le type déjà posé (brouillon, commande modifiée) reste
-// affiché s'il est différent ; sans ces deux types dans Odoo, toute la liste.
-function typeChoices<T extends { value: string | number; label: string }>(options: T[], current: string | number | ""): T[] {
+// Type de commande à la saisie : « Réassort + Offre » puis « Réassort » en tête,
+// puis tous les autres types (16/12/2026).
+function typeChoices<T extends { value: string | number; label: string }>(options: T[], _current?: string | number | ""): T[] {
   const key = (l: string) => fold(l).replace(/[^a-z]/g, "");
   const pick = ["reassortoffre", "reassort"].map(k => options.find(o => key(o.label) === k)).filter((o): o is T => !!o);
-  if (!pick.length) return options;
-  const cur = current !== "" ? options.find(o => o.value === current && !pick.includes(o)) : undefined;
-  return cur ? [...pick, cur] : pick;
+  return [...pick, ...options.filter(o => !pick.includes(o))];
 }
 
 function lineLabel(product: any, base?: string): string {
