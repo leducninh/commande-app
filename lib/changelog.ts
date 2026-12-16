@@ -6,6 +6,12 @@ export interface ChangelogEntry { date: string; items: string[] }
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    date: "2026-12-16",
+    items: [
+      "Planning, vue semaine : toute la journée de 9 h à 19 h tient à l'écran (plage élargie si un RDV en sort) ; avant, la grille était coupée vers 15 h.",
+    ],
+  },
+  {
     date: "2026-12-14",
     items: [
       "Recherche de clients : le bouton « Importer un bon de commande » (à droite de la position) est retiré ; un bon se charge depuis la fiche client (« Charger la commande »).",

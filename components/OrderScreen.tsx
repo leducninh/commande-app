@@ -2247,6 +2247,17 @@ function HomeScreen({ session, onNewOrder, onOpenClient, onToast, initialDate }:
   // Glisser-déposer d'un RDV dans la grille horaire (souris : on glisse ; tactile :
   // appui long puis glisser). Pas de 15 min, durée conservée.
   const bodyRef = useRef<HTMLDivElement>(null);
+  // Vue semaine : hauteur d'une heure calculée pour que 9 h → 19 h tiennent dans
+  // l'écran sans défilement (avant : 52 px fixes, la grille était coupée vers 15 h).
+  const hoursWrapRef = useRef<HTMLDivElement>(null);
+  const [hoursH, setHoursH] = useState(0);
+  const pxhRef = useRef(52);
+  useEffect(() => {
+    const el = hoursWrapRef.current; if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => setHoursH(el.clientHeight));
+    ro.observe(el); setHoursH(el.clientHeight);
+    return () => ro.disconnect();
+  });
   const dragRef = useRef<any>(null);
   const [drag, setDrag] = useState<{ id: number; col: number; startMin: number; durMin: number } | null>(null);
   const SWIPE_EASE = "transform 0.32s cubic-bezier(0.22,1,0.36,1)";
@@ -2387,13 +2398,13 @@ function HomeScreen({ session, onNewOrder, onOpenClient, onToast, initialDate }:
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session, rangeStart.getTime(), rangeEnd.getTime(), reloadKey]);
 
-  const DRAG_PXH = 52, DRAG_GUTTER = 44;
+  const DRAG_GUTTER = 44;
   const dragTarget = (clientX: number, clientY: number, d: any) => {
     const el = bodyRef.current; if (!el) return null;
     const r = el.getBoundingClientRect();
     const colW = (r.width - DRAG_GUTTER) / 7;
     const col = Math.max(0, Math.min(6, Math.floor((clientX - r.left - DRAG_GUTTER) / colW)));
-    const raw = d.h0 * 60 + ((clientY - r.top - d.offsetY) / DRAG_PXH) * 60;
+    const raw = d.h0 * 60 + ((clientY - r.top - d.offsetY) / pxhRef.current) * 60;
     const startMin = Math.max(0, Math.min(24 * 60 - d.durMin, Math.round(raw / 15) * 15));
     return { col, startMin };
   };
@@ -2754,12 +2765,15 @@ function HomeScreen({ session, onNewOrder, onOpenClient, onToast, initialDate }:
       {/* Vue semaine — grille horaire façon Outlook : les RDV sont placés à leur
           heure, sur leur durée ; les déplacements (journée entière) en bandeau. */}
       {view === "week" && (() => {
-        const PXH = 52;                                   // pixels par heure
         const hourOf = (x: Date) => x.getHours() + x.getMinutes() / 60;
         const timed = eventsByDay.map(list => list.filter(e => !e.allday));
         const allHours = timed.flat().flatMap(e => [hourOf(odooToLocalDate(e.start)), hourOf(odooToLocalDate(e.stop || e.start))]);
-        const H0 = Math.min(8, ...allHours.map(Math.floor));
-        const H1 = Math.max(20, ...allHours.map(Math.ceil));
+        // 9 h → 19 h, élargi si un RDV en sort.
+        const H0 = Math.min(9, ...allHours.map(Math.floor));
+        const H1 = Math.max(19, ...allHours.map(Math.ceil));
+        // Pixels par heure : toute la plage dans la hauteur disponible (28 px minimum).
+        const PXH = hoursH > 0 ? Math.max(28, Math.floor(hoursH / (H1 - H0))) : 52;
+        pxhRef.current = PXH;
         // RDV qui se chevauchent : côte à côte (colonnes attribuées au fil de l'eau).
         const lanes = (list: any[]) => {
           const ends: number[] = [];
@@ -2815,11 +2829,11 @@ function HomeScreen({ session, onNewOrder, onOpenClient, onToast, initialDate }:
             )}
             {/* Grille horaire — sans défilement propre : une barre de défilement
                 ici décalait les colonnes par rapport aux en-têtes des jours. */}
-            <div>
+            <div ref={hoursWrapRef} style={{ flex: 1, minHeight: 0 }}>
               <div ref={bodyRef} style={{ display: "grid", gridTemplateColumns: cols, position: "relative" as const, height: (H1 - H0) * PXH }}>
                 <div style={{ position: "relative" as const }}>
                   {Array.from({ length: H1 - H0 }, (_, h) => (
-                    <div key={h} style={{ position: "absolute" as const, top: h * PXH - 6, right: 6, fontSize: 10, color: C.muted }}>{h ? `${H0 + h}:00` : ""}</div>
+                    <div key={h} style={{ position: "absolute" as const, top: h ? h * PXH - 6 : 2, right: 6, fontSize: 10, color: C.muted }}>{`${H0 + h}:00`}</div>
                   ))}
                 </div>
                 {days.map((d, i) => {
