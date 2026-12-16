@@ -9,7 +9,6 @@ import * as odoo from "@/lib/odoo";
 import { loadRdvPrep, meaMin, type RdvPrep, type PrepCampaign } from "@/lib/rdvPrep";
 import { savePlan, saveLocalPlan, saveLocalPlanTemplate, planKey, type Plan } from "@/lib/meaTracking";
 import { buildBdc, downloadBlob, loadBdcImages } from "@/lib/bdcExcel";
-import { saleStep } from "@/lib/productFields";
 import { useExit, TubeLoader, Sk, CountUp } from "@/components/motion";
 import SafeHtml from "@/components/SafeHtml";
 import { recentReprises, pendingExchanges, odooRecordUrl } from "@/lib/perimes";
@@ -307,8 +306,8 @@ export default function RdvPrepModal({ session, client, onClose: onCloseProp, on
                             </thead>
                             <tbody>
                               {pc.products.map(p => {
-                                const v = qtyOf(pc, p.product.id, p.proposal); const step = saleStep(p.product);
-                                // 0 → 2 (minimum) → 3 → 4… ; sous le minimum, retour à 0.
+                                const v = qtyOf(pc, p.product.id, p.proposal);
+                                // + : de 1 en 1 (0 → quantité minimum) ; − : de 1 en 1, retour à 0 sous le minimum.
                                 const min = meaMin(p.product);
                                 return (
                                   <tr key={p.product.id} style={{ borderTop: `1px solid ${C.border}` }}>
@@ -325,9 +324,9 @@ export default function RdvPrepModal({ session, client, onClose: onCloseProp, on
                                     <td style={{ padding: "6px", textAlign: "right", color: p.n < p.n1 ? C.orange : C.green }}>{q(p.n)}</td>
                                     <td style={{ padding: "6px" }}>
                                       <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 4 }}>
-                                        <button onClick={() => setQty(pc, p.product.id, v - step < min ? 0 : v - step)} style={stepBtn(C.redSoft, C.red)}>−</button>
+                                        <button onClick={() => setQty(pc, p.product.id, v - 1 < min ? 0 : v - 1)} style={stepBtn(C.redSoft, C.red)}>−</button>
                                         <span key={v} className="qty-pop" style={{ minWidth: 30, textAlign: "center", fontWeight: 800, color: C.tealDark }}>{v}</span>
-                                        <button onClick={() => setQty(pc, p.product.id, v < min ? min : v + step)} style={stepBtn(C.tealSoft, C.teal)}>+</button>
+                                        <button onClick={() => setQty(pc, p.product.id, v < min ? min : v + 1)} style={stepBtn(C.tealSoft, C.teal)}>+</button>
                                       </div>
                                     </td>
                                   </tr>

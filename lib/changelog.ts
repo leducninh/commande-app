@@ -8,6 +8,7 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     date: "2026-12-16",
     items: [
+      "Préparer le RDV, colonne Proposition : + ajoute 1 (de 0, la quantité minimum de l'article — min_qty de la fiche), − retire 1 (sous le minimum, retour à 0).",
       "Planning, vue semaine : sur chaque RDV, le nom du magasin d'abord, puis en petit l'activité (étiquette du RDV), puis la ville ; la colonne d'aujourd'hui n'est plus colorée.",
       "Planning, vue semaine : toute la journée de 9 h à 19 h tient à l'écran (plage élargie si un RDV en sort) ; avant, la grille était coupée vers 15 h.",
     ],
@@ -18,7 +19,7 @@ export const CHANGELOG: ChangelogEntry[] = [
       "Recherche de clients : le bouton « Importer un bon de commande » (à droite de la position) est retiré ; un bon se charge depuis la fiche client (« Charger la commande »).",
       "Retour périmés : « Commandes à joindre » (mêmes commandes que la saisie : confirmées pas encore livrées, ou devis « Validé DC ») — les commandes cochées sont jointes au BC de reprise (champ « Commandes jointes » des deux côtés + note interne), aussi quand on complète un « échange à faire ». Pas pour un avoir.",
       "Préparer le RDV : les offres « Marcel & Fils » ne sont proposées qu'aux adhérents du réseau Marcel & Fils (Adhérent réseau de la fiche ou de la maison mère).",
-      "Préparer le RDV : quantités proposées des MEA à partir de 2 par produit, puis de 1 en 1 (− repasse à 0 sous 2).",
+      "Préparer le RDV : quantités proposées des MEA à partir de la quantité minimum de l'article (champ min_qty de la fiche), puis de 1 en 1.",
       "Préparer le RDV : nouvelles rubriques « Périmés en attente » (BC de reprise encore en devis, dont « Échange à faire ») et « Historique des notes » (Notes DC de la fiche).",
       "Panier : bouton commentaire sur chaque ligne (articles et gratuités), ex. « offert pour Marie » — ajouté sous la description de la ligne dans le devis.",
       "Note client : boutons « G » (gras) et « Surligner » ; aperçu avant d'enregistrer, mise en forme gardée dans les Notes DC de la fiche.",

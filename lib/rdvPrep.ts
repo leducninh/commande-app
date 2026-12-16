@@ -148,9 +148,9 @@ function splitCode(label: string) {
   return m ? { code: m[1], name: m[2] } : { code: "", name: label };
 }
 const snap = (p: any, q: number) => { const s = saleStep(p); return q <= 0 ? 0 : Math.max(meaMin(p), Math.round(q / s) * s); };
-// Proposition MEA : 2 unités minimum par produit proposé, puis de 1 en 1 (pas de
-// vente de l'article s'il est plus grand) — retours DC du 14/12/2026.
-export const meaMin = (p: any) => Math.max(2, saleStep(p));
+// Proposition MEA : quantité minimum = min_qty de la fiche article (1 sans
+// minimum), puis de 1 en 1 — retours DC du 14 et 16/12/2026.
+export const meaMin = (p: any) => saleStep(p);
 
 // ── Modèles de devis d'une campagne → produits mis en avant, kit, variantes ──
 export interface TemplateCtx { tLines: any[]; tlm: { discount?: string; freeType?: string }; pMap: Map<number, any>; templates: any[]; minQty?: Map<number, number> }   // minQty : modèle → quantité minimum de sa « Remise et Fidélité »
