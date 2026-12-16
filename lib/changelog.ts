@@ -8,7 +8,7 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     date: "2026-12-16",
     items: [
-      "Planning, vue semaine : sur chaque RDV, le nom du magasin d'abord, puis en petit l'heure et l'activité (étiquette du RDV), puis la ville.",
+      "Planning, vue semaine : sur chaque RDV, le nom du magasin d'abord, puis en petit l'activité (étiquette du RDV), puis la ville ; la colonne d'aujourd'hui n'est plus colorée.",
       "Planning, vue semaine : toute la journée de 9 h à 19 h tient à l'écran (plage élargie si un RDV en sort) ; avant, la grille était coupée vers 15 h.",
     ],
   },

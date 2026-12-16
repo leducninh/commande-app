@@ -2841,7 +2841,7 @@ function HomeScreen({ session, onNewOrder, onOpenClient, onToast, initialDate }:
                   const isToday = sameDay(d, today);
                   const lane = lanes(timed[i]);
                   return (
-                    <div key={i} style={{ position: "relative" as const, borderLeft: `1px solid ${C.border}`, background: isToday || (!!initialDate && sameDay(d, initialDate)) ? "rgba(13,148,136,0.10)" : d < today ? "#fafbfc" : "transparent" }}>
+                    <div key={i} style={{ position: "relative" as const, borderLeft: `1px solid ${C.border}`, background: !isToday && !!initialDate && sameDay(d, initialDate) ? "rgba(13,148,136,0.10)" : d < today && !isToday ? "#fafbfc" : "transparent" }}>
                       {Array.from({ length: H1 - H0 }, (_, h) => (
                         <div key={h} style={{ position: "absolute" as const, left: 0, right: 0, top: h * PXH, borderTop: h ? `1px solid ${C.border}` : "none" }} />
                       ))}
@@ -2861,7 +2861,7 @@ function HomeScreen({ session, onNewOrder, onOpenClient, onToast, initialDate }:
                               touchAction: cancelled ? "auto" : "none", userSelect: "none" as const, visibility: drag?.id === e.id ? "hidden" as const : "visible" as const,
                               background: cancelled ? "#f8fafc" : col.bg, border: "none", borderLeft: `3px solid ${cancelled ? C.border : ("bar" in col ? col.bar : col.text)}`,
                               borderRadius: 6, padding: "2px 5px", cursor: "pointer", fontFamily: "inherit", textAlign: "left" as const, overflow: "hidden", opacity: cancelled ? 0.6 : 1, zIndex: 1 }}>
-                            {/* Magasin en premier, puis l'activité (étiquette) et l'heure, puis la ville (retours DC du 16/12/2026). */}
+                            {/* Magasin en premier, puis l'activité (étiquette), puis la ville — sans l'heure (retours DC du 16/12/2026). */}
                             {(() => {
                               const shop = eventShop(e);
                               const activity = (e.categ_ids || []).map((id: number) => tagNames.get(id)).filter(Boolean).join(", ") || (shop ? e.name : "");
@@ -2870,7 +2870,7 @@ function HomeScreen({ session, onNewOrder, onOpenClient, onToast, initialDate }:
                               );
                               return <>
                                 <div style={{ fontSize: 10.5, fontWeight: 800, color: C.text, lineHeight: 1.25, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" as const, textDecoration: cancelled ? "line-through" : "none" }}>{shop || e.name}</div>
-                                {small(`${hhmmFR(st)}${activity ? ` · ${activity}` : ""}${cancelled ? " · Annulé" : ""}`, cancelled ? C.muted : col.text)}
+                                {(activity || cancelled) && small(`${activity}${cancelled ? `${activity ? " · " : ""}Annulé` : ""}`, cancelled ? C.muted : col.text)}
                                 {e?._client?.city && small(String(e._client.city), C.textSec, 500)}
                               </>;
                             })()}
