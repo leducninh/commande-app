@@ -477,7 +477,15 @@ export async function loadRdvPrep(session: odoo.OdooSession, client: any): Promi
     const c = fit.length ? { ...c0, offers: fit } : c0;
     const t = taken.get(c.key);
     const base = campaignBase(ctx, c);
-    const { chosen, reason, products: prods, free, options } = propose(base, n1Map, nMap, y);
+    const prop = propose(base, n1Map, nMap, y);
+    // Client Marcel & Fils : le palier « Marcel & Fils », s'il existe, est TOUJOURS
+    // proposé (prioritaire sur le palier calculé d'après les achats) — 16/12/2026.
+    const mfVariant = mfOk ? base.variants.find(v => isMF(v.name)) : undefined;
+    if (mfVariant && prop.options[mfVariant.id]) {
+      const o = prop.options[mfVariant.id];
+      Object.assign(prop, { chosen: mfVariant, reason: `Palier Marcel & Fils (prioritaire pour ce réseau). ${o.reason}`, products: o.products, free: o.free });
+    }
+    const { chosen, reason, products: prods, free, options } = prop;
     return {
       campaign: c, status: t?.state || "todo", orders: t?.orders || [], variantsTaken: t?.variants || [],
       plan: plans.get(planKey(c.key, client.id)) || null,

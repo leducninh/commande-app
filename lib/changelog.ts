@@ -8,6 +8,7 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     date: "2026-12-16",
     items: [
+      "Préparer le RDV : pour un client Marcel & Fils, le palier « Marcel & Fils » d'une MEA, s'il existe, est toujours la proposition (prioritaire sur le palier calculé d'après les achats).",
       "Préparer le RDV, colonne Proposition : + ajoute 1 (de 0, la quantité minimum de l'article — min_qty de la fiche), − retire 1 (sous le minimum, retour à 0).",
       "Planning, vue semaine : sur chaque RDV, le nom du magasin d'abord, puis en petit l'activité (étiquette du RDV), puis la ville ; la colonne d'aujourd'hui n'est plus colorée.",
       "Planning, vue semaine : toute la journée de 9 h à 19 h tient à l'écran (plage élargie si un RDV en sort) ; avant, la grille était coupée vers 15 h.",
