@@ -237,11 +237,11 @@ function draftSummary(cart: Record<number, CartItem>): string {
   return `${items.length} produit${items.length > 1 ? "s" : ""} · ${units} unité${units > 1 ? "s" : ""}`;
 }
 
-// Type de commande à la saisie : « Réassort + Offre » puis « Réassort » en tête,
+// Type de commande à la saisie : « Réassort » puis « Réassort + Offre » en tête,
 // puis tous les autres types (16/12/2026).
 function typeChoices<T extends { value: string | number; label: string }>(options: T[], _current?: string | number | ""): T[] {
   const key = (l: string) => fold(l).replace(/[^a-z]/g, "");
-  const pick = ["reassortoffre", "reassort"].map(k => options.find(o => key(o.label) === k)).filter((o): o is T => !!o);
+  const pick = ["reassort", "reassortoffre"].map(k => options.find(o => key(o.label) === k)).filter((o): o is T => !!o);
   return [...pick, ...options.filter(o => !pick.includes(o))];
 }
 
