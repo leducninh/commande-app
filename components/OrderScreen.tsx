@@ -5274,7 +5274,7 @@ function CatalogStep({ session, loyaltyPrograms, cart, onQtyChange, freeItems, o
                 const clientPrice = applyPricelist(p.lst_price || 0, p.id, p.product_tmpl_id?.[0] || 0, priceItems, qty || 1);
                 const hasDiscount = priceItems.length > 0 && Math.abs(clientPrice - (p.lst_price || 0)) > 0.01;
                 const gifted = giftQtyById.get(p.id);
-                const giftOnly = isGiftOnly(p);   // échantillons : seulement le bouton cadeau
+                const giftOnly = isGiftOnly(p) || !(clientPrice > 0);   // échantillons ou tarif à 0 : seulement le bouton cadeau
                 return (
                   <div key={p.id} style={{ display: "flex", flexWrap: "wrap" as const, rowGap: 4, alignItems: "center", gap: 10, padding: "6px 10px 6px 8px", borderTop: i ? `1px solid ${C.border}` : "none", borderLeft: `4px solid ${qty > 0 ? C.teal : "transparent"}`, background: qty > 0 ? C.tealSoft : C.white, transition: "background-color 0.25s ease, border-color 0.25s ease" }}>
                     {SHOW_PRODUCT_IMAGES && <div onClick={() => openZoom(p)} title="Agrandir l'image" style={{ width: 42, height: 42, flexShrink: 0, borderRadius: 9, background: C.bg, display: "flex", alignItems: "center", justifyContent: "center", cursor: "zoom-in", position: "relative" as const, overflow: "hidden" }}>
@@ -5321,6 +5321,7 @@ function CatalogStep({ session, loyaltyPrograms, cart, onQtyChange, freeItems, o
                 const stock = Math.max(0, Math.round(p.virtual_available || 0));
                 // Prix client calculé côté client à partir des items pricelist (0 appel supplémentaire)
                 const clientPrice = applyPricelist(p.lst_price || 0, p.id, p.product_tmpl_id?.[0] || 0, priceItems, qty || 1);
+                const giftOnly = isGiftOnly(p) || !(clientPrice > 0);   // échantillons ou tarif à 0 : seulement le bouton cadeau
                 const hasDiscount = priceItems.length > 0 && Math.abs(clientPrice - (p.lst_price || 0)) > 0.01;
                 return (
                   <div key={p.id} style={{ background: C.white, borderRadius: 14, overflow: "hidden", border: `2px solid ${qty > 0 ? C.teal : isFree ? C.green : C.border}`, boxShadow: qty > 0 ? `0 0 0 3px ${C.tealMid}` : C.shadow, transition: "border-color 0.25s ease, box-shadow 0.25s ease" }}>
@@ -5376,7 +5377,7 @@ function CatalogStep({ session, loyaltyPrograms, cart, onQtyChange, freeItems, o
                       </div>
                       {/* Stepper (36 px) + bouton Offrir sur la même ligne. Chiffre TAPABLE → pavé numérique */}
                       <div style={{ display: "flex", gap: 5 }}>
-                        {!isGiftOnly(p) && <div style={{ flex: 1, minWidth: 0, display: "flex", background: qty > 0 ? C.tealSoft : C.bg, borderRadius: 9, overflow: "hidden", border: `1px solid ${qty > 0 ? C.tealMid : C.border}` }}>
+                        {!giftOnly && <div style={{ flex: 1, minWidth: 0, display: "flex", background: qty > 0 ? C.tealSoft : C.bg, borderRadius: 9, overflow: "hidden", border: `1px solid ${qty > 0 ? C.tealMid : C.border}` }}>
                           <button onClick={() => onQtyChange(p, qty - 1, clientPrice)} aria-label="Moins" style={{ flex: 1, height: 36, background: "transparent", border: "none", cursor: "pointer", fontSize: 18, fontWeight: 700, color: qty > 0 ? C.red : C.muted, lineHeight: 1, padding: 0 }}>−</button>
                           <button onClick={() => setPad({ product: p, price: clientPrice })} title="Saisir une quantité"
                             style={{ flex: 1.2, height: 36, background: "transparent", border: "none", borderLeft: `1px solid ${qty > 0 ? C.tealMid : C.border}`, borderRight: `1px solid ${qty > 0 ? C.tealMid : C.border}`, cursor: "pointer", fontSize: 15, fontWeight: 800, color: qty > 0 ? C.tealDark : C.muted, fontFamily: "inherit", padding: 0 }}>
@@ -5386,7 +5387,7 @@ function CatalogStep({ session, loyaltyPrograms, cart, onQtyChange, freeItems, o
                         </div>}
                         <button onClick={() => offerGift(p)} title={giftQtyById.has(p.id) ? `Offert ×${giftQtyById.get(p.id)} — offrir une unité de plus` : "Offrir une unité (type de gratuité choisi dans le panier)"}
                           aria-label="Offrir"
-                          style={{ flexShrink: 0, ...(isGiftOnly(p) ? { flex: 1 } : {}), minWidth: 36, height: 38, padding: "0 6px", background: giftQtyById.has(p.id) ? C.green : C.greenSoft, color: giftQtyById.has(p.id) ? "#fff" : C.green, border: `1px solid ${C.green}44`, borderRadius: 9, cursor: "pointer", fontFamily: "inherit", fontSize: 11, fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center", gap: 3 }}>
+                          style={{ flexShrink: 0, ...(giftOnly ? { flex: 1 } : {}), minWidth: 36, height: 38, padding: "0 6px", background: giftQtyById.has(p.id) ? C.green : C.greenSoft, color: giftQtyById.has(p.id) ? "#fff" : C.green, border: `1px solid ${C.green}44`, borderRadius: 9, cursor: "pointer", fontFamily: "inherit", fontSize: 11, fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center", gap: 3 }}>
                           <Icon name="gift" size={15} />{giftQtyById.has(p.id) && <span>×{giftQtyById.get(p.id)}</span>}
                         </button>
                       </div>

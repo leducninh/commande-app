@@ -8,6 +8,7 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     date: "2026-12-16",
     items: [
+      "Catalogue : un article dont le tarif du client est à 0 € n'a plus de quantité payante — seulement le bouton cadeau, comme les échantillons.",
       "Panier : l'intitulé « Référence client » reste affiché dans le champ, même une fois le numéro saisi.",
       "Panier (vue cartes) : « Type de commande » et « Référence client » apparaissent quand on déplie la zone du total.",
       "Panier (vue liste) : champ « Source » retiré ; « Type de commande » propose « Réassort » puis « Réassort + Offre » en tête de liste, puis les autres types.",
