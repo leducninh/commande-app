@@ -11,7 +11,7 @@ import * as odoo from "@/lib/odoo";
 import { linkedPartnerId } from "@/lib/calendar";
 import { loadBatchBdc, pricelistDiscount } from "@/lib/rdvPrep";
 import { buildBdc, downloadBlob, loadBdcImages } from "@/lib/bdcExcel";
-import { loadMeaData, savePlan, planKey, saveLocalPlan, eligibleCount, meaTargets, type MeaData, type Plan } from "@/lib/meaTracking";
+import { loadMeaData, savePlan, planKey, saveLocalPlan, meaTargets, type MeaData, type Plan } from "@/lib/meaTracking";
 import AppointmentModal from "@/components/AppointmentModal";
 import { getMineOnly, setMineOnly } from "@/lib/clients";
 
@@ -23,6 +23,9 @@ const C = {
 const fmtEUR = (n: number) => new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR", maximumFractionDigits: 0 }).format(n);
 const toOdoo = (d: Date) => d.toISOString().slice(0, 19).replace("T", " ");
 type Status = "todo" | "devis" | "pris" | "ne";
+// Onglets de la liste : « Ont pris » réunit commandes confirmées et devis en cours.
+type Tab = "todo" | "pris" | "ne";
+const TAB_LABEL: Record<Tab, string> = { todo: "À proposer", pris: "Ont pris", ne: "N/A" };
 const STAT: Record<Status, { label: string; color: string; soft: string }> = {
   todo: { label: "À proposer", color: "#334155", soft: "#eef2f6" },
   devis: { label: "Devis en cours", color: "#ea580c", soft: "#fff7ed" },
@@ -111,18 +114,19 @@ export default function MeaDashboard({ session, onClose, onOpenClient, onToast }
   }, [raw, groups, session]);
   const groupOf = useCallback((id: number) => groupBy === "none" ? "" : groups?.[groupBy].get(id) || NO_GROUP, [groupBy, groups]);
   const data = dataK;
-  const [info, setInfo] = useState<string | null>(null);   // carte MEA dont le détail (ⓘ) est ouvert
-  // Un tap ailleurs referme le détail.
+  const [pop, setPop] = useState<"menu" | "filters" | null>(null);   // menu ⋯ / Filtres ouvert
+  const [selected, setSelected] = useState<number | null>(null);      // client du panneau latéral
+  // Un tap ailleurs referme le menu ouvert.
   useEffect(() => {
-    if (!info) return;
-    const close = () => setInfo(null);
+    if (!pop) return;
+    const close = () => setPop(null);
     const t = setTimeout(() => document.addEventListener("click", close), 0);
     return () => { clearTimeout(t); document.removeEventListener("click", close); };
-  }, [info]);
+  }, [pop]);
   const [visits, setVisits] = useState<Map<number, Date>>(new Map());
   const [error, setError] = useState("");
   const [key, setKey] = useState("");
-  const [filter, setFilter] = useState<Status>("todo");
+  const [tab, setTab] = useState<Tab>("todo");
   const [q, setQ] = useState("");
   const [saving, setSaving] = useState<string | null>(null);
   const [err, setErr] = useState("");
@@ -171,12 +175,12 @@ export default function MeaDashboard({ session, onClose, onOpenClient, onToast }
     const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
     return data.clients
       .filter(inScope)
-      .filter(c => status(c.id) === filter)
+      .filter(c => { const st = status(c.id); return tab === "pris" ? st === "pris" || st === "devis" : st === tab; })
       .filter(c => words.every(w => `${c.name} ${c.city || ""} ${c.ref || ""}`.toLowerCase().includes(w)))
       .sort((a, b) => sortBy === "name" ? String(a.name).localeCompare(String(b.name), "fr")
         : sortBy === "ca_asc" ? (Number(a.x_ca_n_1) || 0) - (Number(b.x_ca_n_1) || 0)
         : (Number(b.x_ca_n_1) || 0) - (Number(a.x_ca_n_1) || 0));
-  }, [data, taken, filter, q, sortBy]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [data, taken, tab, q, sortBy]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const save = async (clientId: number, patch: Partial<Plan>) => {
     if (!data) return;
@@ -229,176 +233,151 @@ export default function MeaDashboard({ session, onClose, onOpenClient, onToast }
     setBdcBusy(false);
   };
   const total = data?.clients.length || 0;
-  const GRID = "minmax(0, 2fr) 120px 140px minmax(0, 1.6fr) 92px";
-  const GGRID = "minmax(0, 2.4fr) repeat(4, minmax(64px, 0.7fr)) 64px";
+  // Onglets : « Ont pris » regroupe les commandes confirmées et les devis en cours.
+  const tabCount: Record<Tab, number> = { todo: counts.todo, pris: counts.pris + counts.devis, ne: counts.ne };
+  const eligible = counts.todo + counts.devis + counts.pris;
+  const pctTook = eligible ? Math.round((counts.pris / eligible) * 100) : 0;
+  const nFilters = (kind !== "all" ? 1 : 0) + (sortBy !== "ca_desc" ? 1 : 0) + (groupBy !== "none" ? 1 : 0);
+  const sel = selected ? data?.clients.find(c => c.id === selected) : null;
 
+  const pill = (on: boolean) => ({
+    height: 34, padding: "0 14px", borderRadius: 999, border: `1.5px solid ${on ? C.teal : C.border}`, background: on ? C.tealSoft : C.white,
+    color: on ? C.tealDark : C.textSec, fontSize: 13, fontWeight: 700, cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap" as const,
+  });
+  const choice = (on: boolean) => ({ ...pill(on), height: 30, fontSize: 12.5 });
+
+  // Ligne client épurée : nom / ville · CA, prochain RDV, état ; toucher → panneau.
   const renderRow = (c: any, i: number, nested = false) => {
-                const t = taken.get(c.id);
-                const k = planKey(key, c.id);
-                const plan = data!.plans.get(k);
-                const next = visits.get(c.id);
-                return (
-                  <div key={c.id} style={{ display: "grid", gridTemplateColumns: GRID, gap: 12, alignItems: "center", padding: "10px 14px", borderTop: i || nested ? `1px solid ${C.border}` : "none", paddingLeft: nested ? 42 : 14 }}>
-                    <button onClick={() => onOpenClient(c)} title="Ouvrir la fiche client"
-                      style={{ minWidth: 0, textAlign: "left" as const, background: "none", border: "none", padding: 0, cursor: "pointer", fontFamily: "inherit" }}>
-                      <div style={{ fontSize: 13.5, fontWeight: 700, color: C.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" as const }}>{c.name}</div>
-                      <div style={{ fontSize: 11.5, color: C.muted, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" as const }}>
-                        {[c.city, c.x_ca_n_1 ? `N-1 ${fmtEUR(Number(c.x_ca_n_1))}` : ""].filter(Boolean).join(" · ")}
-                      </div>
-                    </button>
-                    {next ? (
-                      <span style={{ fontSize: 12.5, fontWeight: 700, color: C.tealDark }}>
-                        {next.toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" })}
-                      </span>
-                    ) : (
-                      <button onClick={() => setRdvFor(c)}
-                        style={{ justifySelf: "start", height: 30, padding: "0 12px", borderRadius: 8, border: `1.5px solid ${C.teal}`, background: C.white, color: C.tealDark, fontSize: 12, fontWeight: 800, cursor: "pointer", fontFamily: "inherit" }}>
-                        + Planifier
-                      </button>
-                    )}
-                    {t ? (
-                      <span title={t.orders.join(", ")} style={{ fontSize: 12.5, fontWeight: 700, color: t.state === "pris" ? C.green : C.orange, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" as const }}>
-                        {t.offers.join(", ")}
-                      </span>
-                    ) : (
-                      <select value={plan?.offerId || ""} disabled={saving === k}
-                        onChange={e => save(c.id, { offerId: e.target.value ? Number(e.target.value) : null })}
-                        style={{ width: "100%", height: 32, padding: "0 6px", borderRadius: 8, border: `1px solid ${plan?.offerId ? C.teal : C.border}`, background: plan?.offerId ? C.tealSoft : C.white, fontSize: 12.5, fontFamily: "inherit", color: plan?.offerId ? C.tealDark : C.muted, fontWeight: plan?.offerId ? 700 : 500 }}>
-                        <option value="">—</option>
-                        {camp!.offers.map(o => <option key={o.id} value={o.id}>{o.variant}</option>)}
-                      </select>
-                    )}
-                    <input key={`${k}-${plan?.note || ""}`} defaultValue={plan?.note || ""} placeholder="Ajouter une note…"
-                      onBlur={e => save(c.id, { note: e.target.value.trim() })}
-                      onKeyDown={e => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }}
-                      style={{ width: "100%", boxSizing: "border-box" as const, height: 32, padding: "0 10px", borderRadius: 8, border: "1px solid transparent", background: C.bg, fontSize: 12.5, fontFamily: "inherit", outline: "none", color: C.text }} />
-                    {t ? <span /> : (
-                      <label title="Ce client ne peut pas recevoir cette MEA : il sort du calcul de placement"
-                        style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11.5, fontWeight: 700, color: plan?.ineligible ? C.textSec : C.muted, cursor: "pointer" }}>
-                        <input type="checkbox" checked={!!plan?.ineligible} disabled={saving === k}
-                          onChange={e => save(c.id, { ineligible: e.target.checked })}
-                          style={{ width: 18, height: 18, accentColor: C.textSec, cursor: "pointer" }} />
-                        N/A
-                      </label>
-                    )}
-                  </div>
-                );
+    const t = taken.get(c.id);
+    const plan = data!.plans.get(planKey(key, c.id));
+    const next = visits.get(c.id);
+    const planned = plan?.offerId ? camp?.offers.find(o => o.id === plan.offerId)?.variant : "";
+    return (
+      <div key={c.id} role="button" tabIndex={0} onClick={() => setSelected(c.id)} onKeyDown={e => { if (e.key === "Enter") setSelected(c.id); }}
+        style={{ display: "flex", alignItems: "center", gap: 14, padding: `12px 16px 12px ${nested ? 40 : 16}px`, borderTop: i || nested ? `1px solid ${C.border}` : "none", cursor: "pointer",
+          background: selected === c.id ? C.tealSoft : "transparent" }}>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ fontSize: 14, fontWeight: 700, color: C.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" as const }}>{c.name}</div>
+          <div style={{ fontSize: 12, color: C.muted, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" as const }}>
+            {[c.city, c.x_ca_n_1 ? `N-1 ${fmtEUR(Number(c.x_ca_n_1))}` : ""].filter(Boolean).join(" · ")}
+          </div>
+        </div>
+        {t ? (
+          <span style={{ maxWidth: 220, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" as const, fontSize: 12, fontWeight: 700, padding: "3px 9px", borderRadius: 999,
+            color: t.state === "pris" ? C.green : C.orange, background: t.state === "pris" ? C.greenSoft : C.orangeSoft }}>
+            {t.state === "devis" ? "Devis · " : ""}{t.offers.join(", ")}
+          </span>
+        ) : planned ? (
+          <span style={{ maxWidth: 220, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" as const, fontSize: 12, fontWeight: 700, padding: "3px 9px", borderRadius: 999, color: C.tealDark, background: C.tealSoft }}>{planned}</span>
+        ) : null}
+        {plan?.note ? <span title={plan.note} style={{ fontSize: 13, color: C.muted }}>✎</span> : null}
+        <span style={{ width: 92, textAlign: "right" as const, fontSize: 12.5, fontWeight: 700, color: next ? C.tealDark : C.border, whiteSpace: "nowrap" as const }}>
+          {next ? next.toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" }) : "pas de RDV"}
+        </span>
+        <span style={{ color: C.muted, fontSize: 16 }}>›</span>
+      </div>
+    );
   };
 
   return (
     <div className="ov-full" style={{ position: "fixed", inset: 0, zIndex: 300, background: C.bg, display: "flex", flexDirection: "column" as const, fontFamily: "'DM Sans', sans-serif" }}>
       {/* En-tête */}
       <div style={{ background: C.white, borderBottom: `1px solid ${C.border}` }}>
-        <div style={{ maxWidth: 1100, margin: "0 auto", padding: "18px 24px 16px" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+        <div style={{ maxWidth: 900, margin: "0 auto", padding: "16px 24px 14px" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
             <HomeButton />
             <button onClick={onClose} aria-label="Retour"
               style={{ width: 36, height: 36, borderRadius: 10, border: `1px solid ${C.border}`, background: C.white, cursor: "pointer", color: C.textSec, display: "flex", alignItems: "center", justifyContent: "center" }}>
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4"><path d="M15 18l-6-6 6-6"/></svg>
             </button>
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ fontSize: 22, fontWeight: 800, color: C.text }}>Mes MEA</div>
-              <div style={{ fontSize: 12.5, color: C.muted }}>Qui a pris, à qui les proposer, et quand je les vois</div>
+            <div style={{ flex: 1, fontSize: 22, fontWeight: 800, color: C.text }}>Mes MEA</div>
+            {/* ⋯ : réglages rares */}
+            <div style={{ position: "relative" as const }}>
+              <button onClick={e => { e.stopPropagation(); setPop(pop === "menu" ? null : "menu"); }} aria-label="Plus d'options"
+                style={{ width: 38, height: 38, borderRadius: 10, border: `1px solid ${C.border}`, background: pop === "menu" ? C.bg : C.white, cursor: "pointer", fontSize: 18, fontWeight: 800, color: C.textSec, lineHeight: 1 }}>⋯</button>
+              {pop === "menu" && (
+                <div onClick={e => e.stopPropagation()} className="reveal"
+                  style={{ position: "absolute" as const, right: 0, top: "100%", marginTop: 6, zIndex: 30, width: 280, background: C.white, border: `1px solid ${C.border}`, borderRadius: 12, boxShadow: "0 12px 30px rgba(15,23,42,0.18)", padding: 6 }}>
+                  {[
+                    { label: mine ? "Voir tous les clients" : "Voir seulement mes clients", act: () => setMine(m => { setMineOnly(!m); return !m; }) },
+                    { label: showAll ? "Masquer les MEA terminées" : "Afficher aussi les MEA terminées", act: () => { const v = !showAll; setShowAll(v); if (!v && data && !data.campaigns.find(c => c.key === key)?.active) setKey(data.campaigns.find(c => c.active)?.key || ""); } },
+                    ...(camp && rows.length ? [{ label: bdcBusy ? "Génération des BDC…" : `BDC Excel des ${rows.length} clients affichés`, act: exportBdcs }] : []),
+                  ].map(it => (
+                    <button key={it.label} onClick={() => { setPop(null); it.act(); }} disabled={bdcBusy}
+                      style={{ display: "block", width: "100%", textAlign: "left" as const, padding: "9px 10px", borderRadius: 8, border: "none", background: "none", fontSize: 13, fontWeight: 600, color: C.text, cursor: "pointer", fontFamily: "inherit" }}>
+                      {it.label}
+                    </button>
+                  ))}
+                  {data && !data.tracking && (
+                    <div style={{ margin: "4px 4px 2px", padding: "8px 10px", borderRadius: 8, background: C.orangeSoft, color: C.orange, fontSize: 11.5, fontWeight: 600, lineHeight: 1.4 }}>
+                      Offres prévues et notes gardées sur cet appareil seulement (modèle Odoo « Suivi MEA » absent).
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
-            <button onClick={() => setMine(m => { setMineOnly(!m); return !m; })}
-              title={mine ? "Mes clients uniquement — toucher pour tous les clients" : "Tous les clients — toucher pour les miens"}
-              style={{ height: 38, padding: "0 14px", borderRadius: 10, border: `1.5px solid ${mine ? C.teal : C.border}`, background: mine ? C.teal : C.white, color: mine ? "#fff" : C.textSec, fontSize: 13, fontWeight: 700, cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap" as const }}>
-              {mine ? "Mes clients" : "Tous les clients"}
-            </button>
-            {/* BDC de séminaire : un onglet Excel par client de la liste affichée */}
-            {camp && rows.length > 0 && (
-              <button onClick={exportBdcs} disabled={bdcBusy} title="Générer les BDC Excel de cette MEA pour les clients affichés (un onglet par client)"
-                style={{ height: 38, padding: "0 14px", borderRadius: 10, border: "none", background: C.teal, color: "#fff", fontSize: 13, fontWeight: 800, cursor: bdcBusy ? "default" : "pointer", fontFamily: "inherit", opacity: bdcBusy ? 0.6 : 1, whiteSpace: "nowrap" as const }}>
-                {bdcBusy ? "Génération…" : `BDC Excel (${rows.length})`}
-              </button>
-            )}
-            <input value={q} onChange={e => setQ(e.target.value)} placeholder="Chercher un client…"
-              style={{ width: 230, height: 38, padding: "0 12px", borderRadius: 10, border: `1.5px solid ${C.border}`, fontSize: 13, fontFamily: "inherit", outline: "none" }} />
             <LogoutButton size={38} />
           </div>
 
-          {/* Campagnes actives */}
           {data && data.campaigns.length > 0 && (
-            <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 14 }}>
-              {([[false, `Actives (${data.campaigns.filter(c => c.active).length})`], [true, `Toutes (${data.campaigns.length})`]] as const).map(([v, l]) => (
-                <button key={String(v)} onClick={() => { setShowAll(v); if (!v && !data.campaigns.find(c => c.key === key)?.active) setKey(data.campaigns.find(c => c.active)?.key || ""); }}
-                  style={{ height: 30, padding: "0 12px", borderRadius: 999, border: `1.5px solid ${showAll === v ? C.teal : C.border}`, background: showAll === v ? C.tealSoft : C.white,
-                    color: showAll === v ? C.tealDark : C.textSec, fontSize: 12.5, fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}>{l}</button>
-              ))}
-            </div>
-          )}
-          {data && data.campaigns.length > 0 && (
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(190px, 1fr))", gap: 8, marginTop: 10 }}>
-              {data.campaigns.filter(c => (showAll || c.active) && c.key).map(c => {
-                const tk = data.taken.get(c.key);
-                const took = Array.from(tk?.values() || []).filter(t => t.state === "pris").length;
-                // Base du placement : clients éligibles (les « non éligibles » sont retirés).
-                const elig = eligibleCount(data, c.key);
-                const pct = elig ? Math.round((took / elig) * 100) : 0;
-                const sel = c.key === key;
-                return (
-                  <div key={c.key} role="button" tabIndex={0} onClick={() => setKey(c.key)}
-                    onKeyDown={e => { if (e.key === "Enter") setKey(c.key); }}
-                    style={{ position: "relative" as const, textAlign: "left" as const, padding: "9px 12px", borderRadius: 12, cursor: "pointer", fontFamily: "inherit",
-                      border: `2px solid ${sel ? C.teal : C.border}`, background: sel ? C.tealSoft : C.white }}>
-                    {/* En un coup d'œil : nom, placés / clients, % de placement */}
-                    <div style={{ display: "flex", alignItems: "flex-start", gap: 6 }}>
-                      <div style={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: 800, color: C.text, lineHeight: 1.25, minHeight: 32, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical" as const, overflow: "hidden" }}>{c.key.replace(/^MEA\s+/i, "")}</div>
-                      {/* ⓘ : nom complet et variantes de la MEA */}
-                      <button onClick={e => { e.stopPropagation(); setInfo(info === c.key ? null : c.key); }} aria-label="Détail de la MEA"
-                        style={{ flexShrink: 0, width: 20, height: 20, borderRadius: 999, border: `1.5px solid ${info === c.key ? C.teal : C.muted}`, background: info === c.key ? C.teal : "transparent", color: info === c.key ? "#fff" : C.muted, fontSize: 11, fontWeight: 800, fontStyle: "italic", fontFamily: "Georgia, serif", lineHeight: 1, cursor: "pointer", padding: 0 }}>i</button>
+            <>
+              {/* MEA choisie + avancement */}
+              <div style={{ display: "flex", alignItems: "center", gap: 18, marginTop: 16, flexWrap: "wrap" as const }}>
+                <select value={key} onChange={e => { setKey(e.target.value); setSelected(null); }}
+                  style={{ flex: "1 1 280px", minWidth: 0, height: 44, padding: "0 12px", borderRadius: 12, border: `1.5px solid ${C.teal}`, background: C.white, fontSize: 16, fontWeight: 800, color: C.text, fontFamily: "inherit", cursor: "pointer" }}>
+                  {data.campaigns.filter(c => (showAll || c.active || c.key === key) && c.key).map(c => (
+                    <option key={c.key} value={c.key}>{c.key}{c.active ? "" : " (terminée)"}</option>
+                  ))}
+                </select>
+                {camp && (
+                  <div style={{ flex: "1 1 260px", minWidth: 0 }}>
+                    <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 8 }}>
+                      <span style={{ fontSize: 13, color: C.textSec }}><b style={{ fontSize: 15, color: C.text }}>{counts.pris}</b> client{counts.pris > 1 ? "s" : ""} sur {eligible} ont pris</span>
+                      <span style={{ fontSize: 18, fontWeight: 800, color: C.tealDark }}>{pctTook} %</span>
                     </div>
-                    {info === c.key && (() => {
-                      const byVariant = new Map<string, number>();
-                      data.taken.get(c.key)?.forEach(t => { if (t.state === "pris") t.offers.forEach(v => byVariant.set(v, (byVariant.get(v) || 0) + 1)); });
-                      const variants = Array.from(new Set(c.offers.map(o => o.variant)));
-                      return (
-                        <div onClick={e => e.stopPropagation()} className="reveal"
-                          style={{ position: "absolute" as const, zIndex: 20, top: "100%", left: 0, marginTop: 6, width: 280, maxWidth: "80vw", background: C.white, border: `1px solid ${C.border}`, borderRadius: 12, boxShadow: "0 12px 30px rgba(15,23,42,0.18)", padding: "10px 12px", cursor: "default" }}>
-                          <div style={{ fontSize: 13, fontWeight: 800, color: C.text, lineHeight: 1.3 }}>{c.key}</div>
-                          <div style={{ fontSize: 11, color: c.active ? C.tealDark : C.muted, fontWeight: 700, marginTop: 2 }}>{c.active ? "Active" : "Terminée"} · {variants.length} variante{variants.length > 1 ? "s" : ""}</div>
-                          <div style={{ marginTop: 6, display: "flex", flexDirection: "column" as const, gap: 3 }}>
-                            {variants.map(v => (
-                              <div key={v} style={{ display: "flex", gap: 8, fontSize: 12, color: C.textSec }}>
-                                <span style={{ flex: 1, minWidth: 0 }}>• {v}</span>
-                                {byVariant.get(v) ? <span style={{ fontWeight: 800, color: C.tealDark, whiteSpace: "nowrap" as const }}>{byVariant.get(v)} pris</span> : null}
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      );
-                    })()}
-                    <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", marginTop: 4 }}>
-                      <span style={{ fontSize: 13, fontWeight: 800, color: C.textSec }}>{took}<span style={{ color: C.muted, fontWeight: 600 }}>/{elig}</span></span>
-                      <span style={{ fontSize: 17, fontWeight: 800, color: C.tealDark }}>{pct}%</span>
-                    </div>
-                    <div style={{ height: 4, borderRadius: 2, background: "rgba(15,23,42,0.07)", marginTop: 6, overflow: "hidden" }}>
-                      <div style={{ width: `${pct}%`, height: "100%", background: C.teal }} />
+                    <div style={{ height: 6, borderRadius: 3, background: "rgba(15,23,42,0.07)", marginTop: 6, overflow: "hidden" }}>
+                      <div style={{ width: `${pctTook}%`, height: "100%", background: C.teal }} />
                     </div>
                   </div>
-                );
-              })}
-            </div>
-          )}
+                )}
+              </div>
 
-          {/* Compteurs = filtres */}
-          {data && camp && (
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 10, marginTop: 12 }}>
-              {(["todo", "devis", "pris", "ne"] as const).map(f => (
-                <button key={f} onClick={() => setFilter(f)}
-                  style={{ textAlign: "left" as const, padding: "9px 14px", borderRadius: 12, cursor: "pointer", fontFamily: "inherit", display: "flex", alignItems: "baseline", gap: 8,
-                    border: `2px solid ${filter === f ? STAT[f].color : "transparent"}`, background: STAT[f].soft }}>
-                  <span style={{ fontSize: 22, fontWeight: 800, color: STAT[f].color }}>{counts[f]}</span>
-                  <span style={{ fontSize: 12.5, fontWeight: 700, color: STAT[f].color }}>{STAT[f].label}</span>
-                </button>
-              ))}
-            </div>
-          )}
-
-          {data && !data.tracking && (
-            <div style={{ marginTop: 12, padding: "8px 12px", borderRadius: 10, background: C.orangeSoft, color: C.orange, fontSize: 12, fontWeight: 600 }}>
-              Offre à proposer et notes enregistrées sur cet appareil seulement : le modèle Studio « Suivi MEA » n'existe pas encore dans Odoo.
-            </div>
+              {/* Onglets + recherche + filtres */}
+              {camp && (
+                <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 14, flexWrap: "wrap" as const }}>
+                  {(["todo", "pris", "ne"] as const).map(f => (
+                    <button key={f} onClick={() => setTab(f)} style={pill(tab === f)}>
+                      {TAB_LABEL[f]} <b style={{ marginLeft: 4 }}>{tabCount[f]}</b>
+                    </button>
+                  ))}
+                  <div style={{ flex: 1 }} />
+                  <input value={q} onChange={e => setQ(e.target.value)} placeholder="Chercher un client…"
+                    style={{ width: 200, height: 34, padding: "0 12px", borderRadius: 999, border: `1.5px solid ${C.border}`, fontSize: 13, fontFamily: "inherit", outline: "none" }} />
+                  <div style={{ position: "relative" as const }}>
+                    <button onClick={e => { e.stopPropagation(); setPop(pop === "filters" ? null : "filters"); }} style={pill(nFilters > 0 || pop === "filters")}>
+                      Filtres{nFilters ? ` (${nFilters})` : ""}
+                    </button>
+                    {pop === "filters" && (
+                      <div onClick={e => e.stopPropagation()} className="reveal"
+                        style={{ position: "absolute" as const, right: 0, top: "100%", marginTop: 6, zIndex: 30, width: 320, background: C.white, border: `1px solid ${C.border}`, borderRadius: 12, boxShadow: "0 12px 30px rgba(15,23,42,0.18)", padding: 14, display: "flex", flexDirection: "column" as const, gap: 12 }}>
+                        {([
+                          ["Clients", kind, setKind, [["all", "Tous"], ["direct", "Directs"], ["indirect", `Indirects${indirect ? ` (${indirect.size})` : ""}`]]],
+                          ["Trier par", sortBy, setSortBy, [["ca_desc", "CA N-1 ↓"], ["ca_asc", "CA N-1 ↑"], ["name", "Nom"]]],
+                          ["Regrouper par", groupBy, (v: GroupBy) => { setGroupBy(v); setOpenGroups(new Set()); }, [["none", "Aucun"], ["reseau", "Réseau"], ["categorie", "Catégorie stat."]]],
+                        ] as [string, string, (v: any) => void, [string, string][]][]).map(([label, val, set, opts]) => (
+                          <div key={label}>
+                            <div style={{ fontSize: 11, fontWeight: 800, color: C.muted, textTransform: "uppercase" as const, letterSpacing: "0.05em", marginBottom: 6 }}>{label}</div>
+                            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" as const }}>
+                              {opts.map(([v, l]) => <button key={v} onClick={() => set(v)} style={choice(val === v)}>{l}</button>)}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+            </>
           )}
           {err && <div style={{ marginTop: 8, fontSize: 12, color: C.red, fontWeight: 600 }}>{err}</div>}
         </div>
@@ -406,36 +385,14 @@ export default function MeaDashboard({ session, onClose, onOpenClient, onToast }
 
       {/* Liste des clients */}
       <div style={{ flex: 1, overflowY: "auto" as const }}>
-        <div style={{ maxWidth: 1100, margin: "0 auto", padding: "8px 24px 30px" }}>
+        <div style={{ maxWidth: 900, margin: "0 auto", padding: "14px 24px 30px" }}>
           {error && <div style={{ textAlign: "center" as const, color: C.muted, fontSize: 13, padding: 30 }}>{error}</div>}
           {!error && !data && <TubeLoader label="Chargement du suivi MEA…" />}
           {data && !data.campaigns.length && <div style={{ textAlign: "center" as const, color: C.muted, fontSize: 13, padding: 30 }}>Aucune MEA active.</div>}
-          {data && camp && <>
-            <div style={{ display: "grid", gridTemplateColumns: GRID, gap: 12, padding: "10px 14px 8px", fontSize: 11, fontWeight: 800, color: C.muted, textTransform: "uppercase" as const, letterSpacing: "0.05em" }}>
-              <span style={{ display: "flex", alignItems: "center", gap: 6 }}>Client
-                <select value={kind} onChange={e => setKind(e.target.value as any)} title="Clients directs / indirects (étiquette « CA indirect »)"
-                  style={{ height: 24, borderRadius: 6, border: `1px solid ${kind !== "all" ? C.teal : C.border}`, background: kind !== "all" ? C.tealSoft : C.white, fontSize: 11, fontWeight: 700, color: kind !== "all" ? C.tealDark : C.textSec, fontFamily: "inherit", textTransform: "none" as const }}>
-                  <option value="all">Directs + indirects</option>
-                  <option value="direct">Directs</option>
-                  <option value="indirect">Indirects{indirect ? ` (${indirect.size})` : ""}</option>
-                </select>
-                <select value={sortBy} onChange={e => setSortBy(e.target.value as any)} title="Trier les clients"
-                  style={{ height: 24, borderRadius: 6, border: `1px solid ${C.border}`, background: C.white, fontSize: 11, fontWeight: 700, color: C.textSec, fontFamily: "inherit", textTransform: "none" as const }}>
-                  <option value="ca_desc">CA N-1 ↓</option>
-                  <option value="ca_asc">CA N-1 ↑</option>
-                  <option value="name">Nom A→Z</option>
-                </select>
-                <select value={groupBy} onChange={e => { setGroupBy(e.target.value as GroupBy); setOpenGroups(new Set()); }} title="Regrouper les clients"
-                  style={{ height: 24, borderRadius: 6, border: `1px solid ${groupBy !== "none" ? C.teal : C.border}`, background: groupBy !== "none" ? C.tealSoft : C.white, fontSize: 11, fontWeight: 700, color: groupBy !== "none" ? C.tealDark : C.textSec, fontFamily: "inherit", textTransform: "none" as const }}>
-                  <option value="none">Sans regroupement</option>
-                  <option value="reseau">Par adhérent réseau</option>
-                  <option value="categorie">Par catégorie statistique</option>
-                </select>
-              </span><span>Prochain RDV</span><span>{filter === "todo" || filter === "ne" ? "Offre à proposer" : "Offre"}</span><span>Note</span><span title="Client qui ne peut pas recevoir cette MEA : retiré du calcul de placement">N/A</span>
-            </div>
+          {data && camp && (
             <div style={{ background: C.white, borderRadius: 14, border: `1px solid ${C.border}`, overflow: "hidden" }}>
               {(groupBy === "none" ? rows.length === 0 : groupRows.length === 0) && <div style={{ textAlign: "center" as const, color: C.muted, fontSize: 13, padding: 30 }}>
-                {data.clients.length === 0 && mine ? "Aucun client n'a ton nom comme Vendeur dans Odoo — passe sur « Tous les clients »." : "Aucun client."}
+                {total === 0 && mine ? "Aucun client n'a ton nom comme Vendeur dans Odoo — menu ⋯ › « Voir tous les clients »." : "Aucun client."}
               </div>}
               {groupBy === "none" ? rows.map((c, i) => renderRow(c, i)) : groupRows.map(([g, r], gi) => {
                 const open = openGroups.has(g);
@@ -444,30 +401,92 @@ export default function MeaDashboard({ session, onClose, onOpenClient, onToast }
                 return (
                   <div key={g} style={{ borderTop: gi ? `1px solid ${C.border}` : "none" }}>
                     <div onClick={() => setOpenGroups(s => { const n = new Set(s); n.has(g) ? n.delete(g) : n.add(g); return n; })}
-                      style={{ display: "flex", alignItems: "center", gap: 14, padding: "11px 14px", cursor: "pointer", background: open ? C.tealSoft : C.bg }}>
-                      <span style={{ width: 14, fontSize: 11, color: C.muted, transform: open ? "rotate(90deg)" : "none", transition: "transform .15s" }}>▶</span>
-                      <span style={{ flex: 1, minWidth: 0, fontSize: 13.5, fontWeight: 800, color: g === NO_GROUP ? C.muted : C.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" as const }}>
-                        {g} <span style={{ fontSize: 11.5, fontWeight: 600, color: C.muted }}>· {r.total} client{r.total > 1 ? "s" : ""}</span>
+                      style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 16px", cursor: "pointer", background: open ? C.tealSoft : C.white }}>
+                      <span style={{ width: 12, fontSize: 10, color: C.muted, transform: open ? "rotate(90deg)" : "none", transition: "transform .15s" }}>▶</span>
+                      <span style={{ flex: 1, minWidth: 0, fontSize: 14, fontWeight: 800, color: g === NO_GROUP ? C.muted : C.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" as const }}>{g}</span>
+                      <span style={{ fontSize: 12.5, color: C.textSec, whiteSpace: "nowrap" as const }}>
+                        <b style={{ color: STAT.todo.color }}>{r.todo}</b> à proposer · <b style={{ color: C.green }}>{r.pris + r.devis}</b> ont pris
                       </span>
-                      {(["todo", "devis", "pris", "ne"] as const).map(f => (
-                        <span key={f} onClick={e => { e.stopPropagation(); setFilter(f); setOpenGroups(s => new Set(s).add(g)); }} title={`Voir les clients « ${STAT[f].label} » de ce groupe`}
-                          style={{ display: "inline-flex", alignItems: "baseline", gap: 4, padding: "2px 8px", borderRadius: 8, whiteSpace: "nowrap" as const,
-                            background: filter === f ? STAT[f].soft : "transparent", border: `1.5px solid ${filter === f ? STAT[f].color : "transparent"}` }}>
-                          <span style={{ fontSize: 14, fontWeight: 800, color: r[f] ? STAT[f].color : C.border }}>{r[f]}</span>
-                          <span style={{ fontSize: 11, fontWeight: 700, color: STAT[f].color }}>{STAT[f].label}</span>
-                        </span>
-                      ))}
-                      <span style={{ width: 48, textAlign: "right" as const, fontSize: 13, fontWeight: 800, color: C.tealDark }}>{elig ? Math.round((r.pris / elig) * 100) : 0} %</span>
+                      <span style={{ width: 44, textAlign: "right" as const, fontSize: 13, fontWeight: 800, color: C.tealDark }}>{elig ? Math.round((r.pris / elig) * 100) : 0} %</span>
                     </div>
                     {open && (list.length ? list.map((c, i) => renderRow(c, i, true))
-                      : <div style={{ padding: "10px 14px 12px 42px", fontSize: 12, color: C.muted, borderTop: `1px solid ${C.border}` }}>Aucun client « {STAT[filter].label} » dans ce groupe.</div>)}
+                      : <div style={{ padding: "10px 16px 12px 40px", fontSize: 12, color: C.muted, borderTop: `1px solid ${C.border}` }}>Aucun client « {TAB_LABEL[tab]} » dans ce groupe.</div>)}
                   </div>
                 );
               })}
             </div>
-          </>}
+          )}
         </div>
       </div>
+
+      {/* Panneau client : offre prévue, note, RDV, N/A */}
+      {sel && camp && (() => {
+        const t = taken.get(sel.id);
+        const k = planKey(key, sel.id);
+        const plan = data!.plans.get(k);
+        const next = visits.get(sel.id);
+        return (
+          <div onClick={() => setSelected(null)} style={{ position: "fixed", inset: 0, zIndex: 320, background: "rgba(15,23,42,0.25)", display: "flex", justifyContent: "flex-end" }}>
+            <div onClick={e => e.stopPropagation()} className="reveal"
+              style={{ width: 400, maxWidth: "100vw", height: "100%", background: C.white, boxShadow: "-12px 0 30px rgba(15,23,42,0.15)", padding: 22, boxSizing: "border-box" as const, display: "flex", flexDirection: "column" as const, gap: 18, overflowY: "auto" as const }}>
+              <div style={{ display: "flex", alignItems: "flex-start", gap: 10 }}>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontSize: 18, fontWeight: 800, color: C.text }}>{sel.name}</div>
+                  <div style={{ fontSize: 12.5, color: C.muted }}>{[sel.city, sel.x_ca_n_1 ? `N-1 ${fmtEUR(Number(sel.x_ca_n_1))}` : ""].filter(Boolean).join(" · ")}</div>
+                </div>
+                <button onClick={() => setSelected(null)} aria-label="Fermer"
+                  style={{ width: 32, height: 32, borderRadius: 8, border: `1px solid ${C.border}`, background: C.white, cursor: "pointer", fontSize: 16, color: C.textSec }}>×</button>
+              </div>
+              <div style={{ fontSize: 12, fontWeight: 800, color: C.tealDark }}>{camp.key}</div>
+
+              {t ? (
+                <div style={{ padding: "10px 12px", borderRadius: 10, background: t.state === "pris" ? C.greenSoft : C.orangeSoft, color: t.state === "pris" ? C.green : C.orange, fontSize: 13, fontWeight: 700 }}>
+                  {t.state === "pris" ? "A pris" : "Devis en cours"} : {t.offers.join(", ")}
+                  <div style={{ fontSize: 12, fontWeight: 600, marginTop: 2 }}>{t.orders.join(", ")}</div>
+                </div>
+              ) : (
+                <label style={{ display: "flex", flexDirection: "column" as const, gap: 6 }}>
+                  <span style={{ fontSize: 11, fontWeight: 800, color: C.muted, textTransform: "uppercase" as const, letterSpacing: "0.05em" }}>Offre à proposer</span>
+                  <select value={plan?.offerId || ""} disabled={saving === k}
+                    onChange={e => save(sel.id, { offerId: e.target.value ? Number(e.target.value) : null })}
+                    style={{ height: 40, padding: "0 10px", borderRadius: 10, border: `1.5px solid ${plan?.offerId ? C.teal : C.border}`, background: C.white, fontSize: 14, fontFamily: "inherit", color: C.text }}>
+                    <option value="">— Pas encore choisie</option>
+                    {camp.offers.map(o => <option key={o.id} value={o.id}>{o.variant}</option>)}
+                  </select>
+                </label>
+              )}
+
+              <label style={{ display: "flex", flexDirection: "column" as const, gap: 6 }}>
+                <span style={{ fontSize: 11, fontWeight: 800, color: C.muted, textTransform: "uppercase" as const, letterSpacing: "0.05em" }}>Note</span>
+                <textarea key={`${k}-${plan?.note || ""}`} defaultValue={plan?.note || ""} placeholder="Ajouter une note…" rows={4}
+                  onBlur={e => save(sel.id, { note: e.target.value.trim() })}
+                  style={{ padding: "10px 12px", borderRadius: 10, border: `1.5px solid ${C.border}`, fontSize: 14, fontFamily: "inherit", outline: "none", resize: "vertical" as const, color: C.text }} />
+              </label>
+
+              <div style={{ display: "flex", flexDirection: "column" as const, gap: 6 }}>
+                <span style={{ fontSize: 11, fontWeight: 800, color: C.muted, textTransform: "uppercase" as const, letterSpacing: "0.05em" }}>Prochain RDV</span>
+                {next ? <span style={{ fontSize: 14, fontWeight: 700, color: C.tealDark }}>{next.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" })}</span>
+                  : <button onClick={() => { setRdvFor(sel); setSelected(null); }} style={{ alignSelf: "flex-start", height: 38, padding: "0 16px", borderRadius: 10, border: "none", background: C.teal, color: "#fff", fontSize: 13.5, fontWeight: 800, cursor: "pointer", fontFamily: "inherit" }}>+ Planifier un RDV</button>}
+              </div>
+
+              {!t && (
+                <label style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 13.5, color: C.textSec, cursor: "pointer" }}>
+                  <input type="checkbox" checked={!!plan?.ineligible} disabled={saving === k}
+                    onChange={e => save(sel.id, { ineligible: e.target.checked })}
+                    style={{ width: 18, height: 18, accentColor: C.textSec, cursor: "pointer" }} />
+                  Ne pas proposer cette MEA à ce client (N/A)
+                </label>
+              )}
+
+              <div style={{ flex: 1 }} />
+              <button onClick={() => onOpenClient(sel)}
+                style={{ height: 40, borderRadius: 10, border: `1.5px solid ${C.border}`, background: C.white, color: C.textSec, fontSize: 13.5, fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}>
+                Ouvrir la fiche client
+              </button>
+            </div>
+          </div>
+        );
+      })()}
 
       {rdvFor && (
         <AppointmentModal session={session} client={rdvFor}

@@ -8,7 +8,9 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     date: "2026-12-17",
     items: [
-      "Mes MEA : nouveau regroupement « Par adhérent réseau » ou « Par catégorie statistique » (à côté du tri) — la liste affiche une ligne par réseau / catégorie avec le nombre de clients À proposer, Devis en cours, Ont pris, N/A et le taux de placement de la MEA choisie. Toucher un réseau le déplie et affiche ses clients ; toucher un chiffre affiche ces clients-là.",
+      "Mes MEA : écran simplifié — en haut, la MEA (liste déroulante) et sa progression (« 45 clients sur 91 ont pris »), puis 3 onglets À proposer / Ont pris (devis en cours compris) / N/A et la recherche. Les réglages rares sont rangés : bouton « Filtres » (directs / indirects, tri, regroupement par adhérent réseau ou catégorie statistique) et menu ⋯ (tous les clients, MEA terminées, BDC Excel).",
+      "Mes MEA : chaque client tient sur une ligne (nom, ville, CA N-1, offre prévue, prochain RDV) ; le toucher ouvre un panneau avec l'offre à proposer, la note, « Planifier un RDV » et N/A.",
+      "Mes MEA, regroupement par réseau ou catégorie : une ligne par groupe (à proposer · ont pris · %), qui se déplie pour montrer ses clients.",
     ],
   },
   {
