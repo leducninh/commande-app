@@ -97,10 +97,11 @@ export default function MeaDashboard({ session, onClose, onOpenClient, onToast }
   }, [raw, indirect, session]);
   const dataK = useMemo(() => !raw || kind === "all" || !indirect ? raw
     : { ...raw, clients: raw.clients.filter(c => indirect.has(c.id) === (kind === "indirect")) }, [raw, kind, indirect]);
-  // Regroupement (Adhérent réseau / Catégorie statistique) : tableau des comptes
-  // par groupe ; un groupe choisi filtre tout l'écran (cartes, compteurs, liste).
+  // Regroupement (Adhérent réseau / Catégorie statistique) : la liste montre une
+  // ligne par groupe (comptes par statut) ; toucher un groupe le déplie et
+  // affiche ses clients.
   const [groupBy, setGroupBy] = useState<GroupBy>("none");
-  const [group, setGroup] = useState<string | null>(null);
+  const [openGroups, setOpenGroups] = useState<Set<string>>(new Set());   // groupes dépliés
   const [groups, setGroups] = useState<Record<keyof typeof GROUP_FIELDS, Map<number, string>> | null>(null);
   useEffect(() => {
     if (!raw || groups) return;
@@ -109,8 +110,7 @@ export default function MeaDashboard({ session, onClose, onOpenClient, onToast }
     return () => { alive = false; };
   }, [raw, groups, session]);
   const groupOf = useCallback((id: number) => groupBy === "none" ? "" : groups?.[groupBy].get(id) || NO_GROUP, [groupBy, groups]);
-  const data = useMemo(() => !dataK || groupBy === "none" || group === null ? dataK
-    : { ...dataK, clients: dataK.clients.filter(c => groupOf(c.id) === group) }, [dataK, groupBy, group, groupOf]);
+  const data = dataK;
   const [info, setInfo] = useState<string | null>(null);   // carte MEA dont le détail (ⓘ) est ouvert
   // Un tap ailleurs referme le détail.
   useEffect(() => {
@@ -231,6 +231,59 @@ export default function MeaDashboard({ session, onClose, onOpenClient, onToast }
   const total = data?.clients.length || 0;
   const GRID = "minmax(0, 2fr) 120px 140px minmax(0, 1.6fr) 92px";
   const GGRID = "minmax(0, 2.4fr) repeat(4, minmax(64px, 0.7fr)) 64px";
+
+  const renderRow = (c: any, i: number, nested = false) => {
+                const t = taken.get(c.id);
+                const k = planKey(key, c.id);
+                const plan = data!.plans.get(k);
+                const next = visits.get(c.id);
+                return (
+                  <div key={c.id} style={{ display: "grid", gridTemplateColumns: GRID, gap: 12, alignItems: "center", padding: "10px 14px", borderTop: i || nested ? `1px solid ${C.border}` : "none", paddingLeft: nested ? 42 : 14 }}>
+                    <button onClick={() => onOpenClient(c)} title="Ouvrir la fiche client"
+                      style={{ minWidth: 0, textAlign: "left" as const, background: "none", border: "none", padding: 0, cursor: "pointer", fontFamily: "inherit" }}>
+                      <div style={{ fontSize: 13.5, fontWeight: 700, color: C.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" as const }}>{c.name}</div>
+                      <div style={{ fontSize: 11.5, color: C.muted, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" as const }}>
+                        {[c.city, c.x_ca_n_1 ? `N-1 ${fmtEUR(Number(c.x_ca_n_1))}` : ""].filter(Boolean).join(" · ")}
+                      </div>
+                    </button>
+                    {next ? (
+                      <span style={{ fontSize: 12.5, fontWeight: 700, color: C.tealDark }}>
+                        {next.toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" })}
+                      </span>
+                    ) : (
+                      <button onClick={() => setRdvFor(c)}
+                        style={{ justifySelf: "start", height: 30, padding: "0 12px", borderRadius: 8, border: `1.5px solid ${C.teal}`, background: C.white, color: C.tealDark, fontSize: 12, fontWeight: 800, cursor: "pointer", fontFamily: "inherit" }}>
+                        + Planifier
+                      </button>
+                    )}
+                    {t ? (
+                      <span title={t.orders.join(", ")} style={{ fontSize: 12.5, fontWeight: 700, color: t.state === "pris" ? C.green : C.orange, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" as const }}>
+                        {t.offers.join(", ")}
+                      </span>
+                    ) : (
+                      <select value={plan?.offerId || ""} disabled={saving === k}
+                        onChange={e => save(c.id, { offerId: e.target.value ? Number(e.target.value) : null })}
+                        style={{ width: "100%", height: 32, padding: "0 6px", borderRadius: 8, border: `1px solid ${plan?.offerId ? C.teal : C.border}`, background: plan?.offerId ? C.tealSoft : C.white, fontSize: 12.5, fontFamily: "inherit", color: plan?.offerId ? C.tealDark : C.muted, fontWeight: plan?.offerId ? 700 : 500 }}>
+                        <option value="">—</option>
+                        {camp!.offers.map(o => <option key={o.id} value={o.id}>{o.variant}</option>)}
+                      </select>
+                    )}
+                    <input key={`${k}-${plan?.note || ""}`} defaultValue={plan?.note || ""} placeholder="Ajouter une note…"
+                      onBlur={e => save(c.id, { note: e.target.value.trim() })}
+                      onKeyDown={e => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }}
+                      style={{ width: "100%", boxSizing: "border-box" as const, height: 32, padding: "0 10px", borderRadius: 8, border: "1px solid transparent", background: C.bg, fontSize: 12.5, fontFamily: "inherit", outline: "none", color: C.text }} />
+                    {t ? <span /> : (
+                      <label title="Ce client ne peut pas recevoir cette MEA : il sort du calcul de placement"
+                        style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11.5, fontWeight: 700, color: plan?.ineligible ? C.textSec : C.muted, cursor: "pointer" }}>
+                        <input type="checkbox" checked={!!plan?.ineligible} disabled={saving === k}
+                          onChange={e => save(c.id, { ineligible: e.target.checked })}
+                          style={{ width: 18, height: 18, accentColor: C.textSec, cursor: "pointer" }} />
+                        N/A
+                      </label>
+                    )}
+                  </div>
+                );
+  };
 
   return (
     <div className="ov-full" style={{ position: "fixed", inset: 0, zIndex: 300, background: C.bg, display: "flex", flexDirection: "column" as const, fontFamily: "'DM Sans', sans-serif" }}>
@@ -358,35 +411,6 @@ export default function MeaDashboard({ session, onClose, onOpenClient, onToast }
           {!error && !data && <TubeLoader label="Chargement du suivi MEA…" />}
           {data && !data.campaigns.length && <div style={{ textAlign: "center" as const, color: C.muted, fontSize: 13, padding: 30 }}>Aucune MEA active.</div>}
           {data && camp && <>
-            {groupBy !== "none" && (
-              <div style={{ background: C.white, borderRadius: 14, border: `1px solid ${C.border}`, overflow: "hidden", marginBottom: 14 }}>
-                <div style={{ display: "grid", gridTemplateColumns: GGRID, gap: 10, padding: "9px 14px", fontSize: 11, fontWeight: 800, color: C.muted, textTransform: "uppercase" as const, letterSpacing: "0.05em", background: C.bg }}>
-                  <span>{groupBy === "reseau" ? "Adhérent réseau" : "Catégorie statistique"}{group !== null && <button onClick={() => setGroup(null)}
-                    style={{ marginLeft: 8, border: "none", background: "none", color: C.tealDark, fontSize: 11, fontWeight: 800, cursor: "pointer", fontFamily: "inherit", textTransform: "none" as const }}>× Tous</button>}</span>
-                  {(["todo", "devis", "pris", "ne"] as const).map(f => <span key={f} style={{ textAlign: "right" as const }}>{STAT[f].label}</span>)}
-                  <span style={{ textAlign: "right" as const }}>Taux</span>
-                </div>
-                {!groups && <div style={{ padding: 14, fontSize: 12, color: C.muted }}>Chargement…</div>}
-                {groups && groupRows.length === 0 && <div style={{ padding: 14, fontSize: 12, color: C.muted }}>Aucun client.</div>}
-                {groups && groupRows.map(([g, r]) => {
-                  const on = group === g;
-                  const elig = r.total - r.ne;
-                  return (
-                    <div key={g} onClick={() => setGroup(on ? null : g)} title={on ? "Toucher pour revenir à tous les groupes" : "Toucher pour n'afficher que ce groupe"}
-                      style={{ display: "grid", gridTemplateColumns: GGRID, gap: 10, alignItems: "center", padding: "8px 14px", borderTop: `1px solid ${C.border}`, cursor: "pointer", background: on ? C.tealSoft : "transparent" }}>
-                      <span style={{ fontSize: 13, fontWeight: 700, color: g === NO_GROUP ? C.muted : C.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" as const }}>
-                        {g} <span style={{ fontSize: 11.5, fontWeight: 600, color: C.muted }}>· {r.total} client{r.total > 1 ? "s" : ""}</span>
-                      </span>
-                      {(["todo", "devis", "pris", "ne"] as const).map(f => (
-                        <span key={f} onClick={e => { e.stopPropagation(); setGroup(g); setFilter(f); }} title={`Voir les clients « ${STAT[f].label} » de ce groupe`}
-                          style={{ textAlign: "right" as const, fontSize: 13.5, fontWeight: 800, color: r[f] ? STAT[f].color : C.border }}>{r[f]}</span>
-                      ))}
-                      <span style={{ textAlign: "right" as const, fontSize: 13, fontWeight: 800, color: C.tealDark }}>{elig ? Math.round((r.pris / elig) * 100) : 0} %</span>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
             <div style={{ display: "grid", gridTemplateColumns: GRID, gap: 12, padding: "10px 14px 8px", fontSize: 11, fontWeight: 800, color: C.muted, textTransform: "uppercase" as const, letterSpacing: "0.05em" }}>
               <span style={{ display: "flex", alignItems: "center", gap: 6 }}>Client
                 <select value={kind} onChange={e => setKind(e.target.value as any)} title="Clients directs / indirects (étiquette « CA indirect »)"
@@ -401,7 +425,7 @@ export default function MeaDashboard({ session, onClose, onOpenClient, onToast }
                   <option value="ca_asc">CA N-1 ↑</option>
                   <option value="name">Nom A→Z</option>
                 </select>
-                <select value={groupBy} onChange={e => { setGroupBy(e.target.value as GroupBy); setGroup(null); }} title="Regrouper les clients"
+                <select value={groupBy} onChange={e => { setGroupBy(e.target.value as GroupBy); setOpenGroups(new Set()); }} title="Regrouper les clients"
                   style={{ height: 24, borderRadius: 6, border: `1px solid ${groupBy !== "none" ? C.teal : C.border}`, background: groupBy !== "none" ? C.tealSoft : C.white, fontSize: 11, fontWeight: 700, color: groupBy !== "none" ? C.tealDark : C.textSec, fontFamily: "inherit", textTransform: "none" as const }}>
                   <option value="none">Sans regroupement</option>
                   <option value="reseau">Par adhérent réseau</option>
@@ -410,58 +434,33 @@ export default function MeaDashboard({ session, onClose, onOpenClient, onToast }
               </span><span>Prochain RDV</span><span>{filter === "todo" || filter === "ne" ? "Offre à proposer" : "Offre"}</span><span>Note</span><span title="Client qui ne peut pas recevoir cette MEA : retiré du calcul de placement">N/A</span>
             </div>
             <div style={{ background: C.white, borderRadius: 14, border: `1px solid ${C.border}`, overflow: "hidden" }}>
-              {rows.length === 0 && <div style={{ textAlign: "center" as const, color: C.muted, fontSize: 13, padding: 30 }}>
+              {(groupBy === "none" ? rows.length === 0 : groupRows.length === 0) && <div style={{ textAlign: "center" as const, color: C.muted, fontSize: 13, padding: 30 }}>
                 {data.clients.length === 0 && mine ? "Aucun client n'a ton nom comme Vendeur dans Odoo — passe sur « Tous les clients »." : "Aucun client."}
               </div>}
-              {rows.map((c, i) => {
-                const t = taken.get(c.id);
-                const k = planKey(key, c.id);
-                const plan = data.plans.get(k);
-                const next = visits.get(c.id);
+              {groupBy === "none" ? rows.map((c, i) => renderRow(c, i)) : groupRows.map(([g, r], gi) => {
+                const open = openGroups.has(g);
+                const list = rows.filter(c => groupOf(c.id) === g);
+                const elig = r.total - r.ne;
                 return (
-                  <div key={c.id} style={{ display: "grid", gridTemplateColumns: GRID, gap: 12, alignItems: "center", padding: "10px 14px", borderTop: i ? `1px solid ${C.border}` : "none" }}>
-                    <button onClick={() => onOpenClient(c)} title="Ouvrir la fiche client"
-                      style={{ minWidth: 0, textAlign: "left" as const, background: "none", border: "none", padding: 0, cursor: "pointer", fontFamily: "inherit" }}>
-                      <div style={{ fontSize: 13.5, fontWeight: 700, color: C.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" as const }}>{c.name}</div>
-                      <div style={{ fontSize: 11.5, color: C.muted, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" as const }}>
-                        {[c.city, c.x_ca_n_1 ? `N-1 ${fmtEUR(Number(c.x_ca_n_1))}` : ""].filter(Boolean).join(" · ")}
-                      </div>
-                    </button>
-                    {next ? (
-                      <span style={{ fontSize: 12.5, fontWeight: 700, color: C.tealDark }}>
-                        {next.toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" })}
+                  <div key={g} style={{ borderTop: gi ? `1px solid ${C.border}` : "none" }}>
+                    <div onClick={() => setOpenGroups(s => { const n = new Set(s); n.has(g) ? n.delete(g) : n.add(g); return n; })}
+                      style={{ display: "flex", alignItems: "center", gap: 14, padding: "11px 14px", cursor: "pointer", background: open ? C.tealSoft : C.bg }}>
+                      <span style={{ width: 14, fontSize: 11, color: C.muted, transform: open ? "rotate(90deg)" : "none", transition: "transform .15s" }}>▶</span>
+                      <span style={{ flex: 1, minWidth: 0, fontSize: 13.5, fontWeight: 800, color: g === NO_GROUP ? C.muted : C.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" as const }}>
+                        {g} <span style={{ fontSize: 11.5, fontWeight: 600, color: C.muted }}>· {r.total} client{r.total > 1 ? "s" : ""}</span>
                       </span>
-                    ) : (
-                      <button onClick={() => setRdvFor(c)}
-                        style={{ justifySelf: "start", height: 30, padding: "0 12px", borderRadius: 8, border: `1.5px solid ${C.teal}`, background: C.white, color: C.tealDark, fontSize: 12, fontWeight: 800, cursor: "pointer", fontFamily: "inherit" }}>
-                        + Planifier
-                      </button>
-                    )}
-                    {t ? (
-                      <span title={t.orders.join(", ")} style={{ fontSize: 12.5, fontWeight: 700, color: t.state === "pris" ? C.green : C.orange, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" as const }}>
-                        {t.offers.join(", ")}
-                      </span>
-                    ) : (
-                      <select value={plan?.offerId || ""} disabled={saving === k}
-                        onChange={e => save(c.id, { offerId: e.target.value ? Number(e.target.value) : null })}
-                        style={{ width: "100%", height: 32, padding: "0 6px", borderRadius: 8, border: `1px solid ${plan?.offerId ? C.teal : C.border}`, background: plan?.offerId ? C.tealSoft : C.white, fontSize: 12.5, fontFamily: "inherit", color: plan?.offerId ? C.tealDark : C.muted, fontWeight: plan?.offerId ? 700 : 500 }}>
-                        <option value="">—</option>
-                        {camp.offers.map(o => <option key={o.id} value={o.id}>{o.variant}</option>)}
-                      </select>
-                    )}
-                    <input key={`${k}-${plan?.note || ""}`} defaultValue={plan?.note || ""} placeholder="Ajouter une note…"
-                      onBlur={e => save(c.id, { note: e.target.value.trim() })}
-                      onKeyDown={e => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }}
-                      style={{ width: "100%", boxSizing: "border-box" as const, height: 32, padding: "0 10px", borderRadius: 8, border: "1px solid transparent", background: C.bg, fontSize: 12.5, fontFamily: "inherit", outline: "none", color: C.text }} />
-                    {t ? <span /> : (
-                      <label title="Ce client ne peut pas recevoir cette MEA : il sort du calcul de placement"
-                        style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11.5, fontWeight: 700, color: plan?.ineligible ? C.textSec : C.muted, cursor: "pointer" }}>
-                        <input type="checkbox" checked={!!plan?.ineligible} disabled={saving === k}
-                          onChange={e => save(c.id, { ineligible: e.target.checked })}
-                          style={{ width: 18, height: 18, accentColor: C.textSec, cursor: "pointer" }} />
-                        N/A
-                      </label>
-                    )}
+                      {(["todo", "devis", "pris", "ne"] as const).map(f => (
+                        <span key={f} onClick={e => { e.stopPropagation(); setFilter(f); setOpenGroups(s => new Set(s).add(g)); }} title={`Voir les clients « ${STAT[f].label} » de ce groupe`}
+                          style={{ display: "inline-flex", alignItems: "baseline", gap: 4, padding: "2px 8px", borderRadius: 8, whiteSpace: "nowrap" as const,
+                            background: filter === f ? STAT[f].soft : "transparent", border: `1.5px solid ${filter === f ? STAT[f].color : "transparent"}` }}>
+                          <span style={{ fontSize: 14, fontWeight: 800, color: r[f] ? STAT[f].color : C.border }}>{r[f]}</span>
+                          <span style={{ fontSize: 11, fontWeight: 700, color: STAT[f].color }}>{STAT[f].label}</span>
+                        </span>
+                      ))}
+                      <span style={{ width: 48, textAlign: "right" as const, fontSize: 13, fontWeight: 800, color: C.tealDark }}>{elig ? Math.round((r.pris / elig) * 100) : 0} %</span>
+                    </div>
+                    {open && (list.length ? list.map((c, i) => renderRow(c, i, true))
+                      : <div style={{ padding: "10px 14px 12px 42px", fontSize: 12, color: C.muted, borderTop: `1px solid ${C.border}` }}>Aucun client « {STAT[filter].label} » dans ce groupe.</div>)}
                   </div>
                 );
               })}
