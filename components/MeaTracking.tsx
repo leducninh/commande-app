@@ -47,6 +47,22 @@ async function loadIndirect(session: odoo.OdooSession, ids: number[]): Promise<S
   return out;
 }
 
+// Regroupements : Adhérent réseau / Catégorie statistique (many2one sur la fiche
+// client). Champ absent de la base : ignoré (regroupement « Non renseigné »).
+export const GROUP_FIELDS = { reseau: "x_adherent_reseau_id", categorie: "x_categorie_statistique_id" } as const;
+type GroupBy = "none" | keyof typeof GROUP_FIELDS;
+async function loadGroups(session: odoo.OdooSession, ids: number[]): Promise<Record<keyof typeof GROUP_FIELDS, Map<number, string>>> {
+  const out = { reseau: new Map<number, string>(), categorie: new Map<number, string>() };
+  if (!ids.length) return out;
+  const meta: any = await odoo.callMethod(session, "res.partner", "fields_get", [Object.values(GROUP_FIELDS)], { attributes: ["type"] }).catch(() => ({}));
+  const fields = (Object.keys(GROUP_FIELDS) as (keyof typeof GROUP_FIELDS)[]).filter(k => meta?.[GROUP_FIELDS[k]]);
+  if (!fields.length) return out;
+  const rows: any[] = await odoo.searchRead(session, "res.partner", [["id", "in", ids]], ["id", ...fields.map(k => GROUP_FIELDS[k])], 0).catch(() => []);
+  for (const r of rows) for (const k of fields) { const v = r[GROUP_FIELDS[k]]; if (Array.isArray(v) && v[1]) out[k].set(r.id, String(v[1])); }
+  return out;
+}
+const NO_GROUP = "Non renseigné";
+
 // Prochain RDV (non annulé) de chaque client, sur les 6 mois à venir.
 async function loadNextVisits(session: odoo.OdooSession): Promise<Map<number, Date>> {
   const now = new Date(), to = new Date(); to.setMonth(to.getMonth() + 6);
@@ -79,8 +95,22 @@ export default function MeaDashboard({ session, onClose, onOpenClient, onToast }
     loadIndirect(session, raw.clients.map(c => c.id)).then(s => { if (alive) setIndirect(s); }).catch(() => { if (alive) setIndirect(new Set()); });
     return () => { alive = false; };
   }, [raw, indirect, session]);
-  const data = useMemo(() => !raw || kind === "all" || !indirect ? raw
+  const dataK = useMemo(() => !raw || kind === "all" || !indirect ? raw
     : { ...raw, clients: raw.clients.filter(c => indirect.has(c.id) === (kind === "indirect")) }, [raw, kind, indirect]);
+  // Regroupement (Adhérent réseau / Catégorie statistique) : tableau des comptes
+  // par groupe ; un groupe choisi filtre tout l'écran (cartes, compteurs, liste).
+  const [groupBy, setGroupBy] = useState<GroupBy>("none");
+  const [group, setGroup] = useState<string | null>(null);
+  const [groups, setGroups] = useState<Record<keyof typeof GROUP_FIELDS, Map<number, string>> | null>(null);
+  useEffect(() => {
+    if (!raw || groups) return;
+    let alive = true;
+    loadGroups(session, raw.clients.map(c => c.id)).then(g => { if (alive) setGroups(g); }).catch(() => {});
+    return () => { alive = false; };
+  }, [raw, groups, session]);
+  const groupOf = useCallback((id: number) => groupBy === "none" ? "" : groups?.[groupBy].get(id) || NO_GROUP, [groupBy, groups]);
+  const data = useMemo(() => !dataK || groupBy === "none" || group === null ? dataK
+    : { ...dataK, clients: dataK.clients.filter(c => groupOf(c.id) === group) }, [dataK, groupBy, group, groupOf]);
   const [info, setInfo] = useState<string | null>(null);   // carte MEA dont le détail (ⓘ) est ouvert
   // Un tap ailleurs referme le détail.
   useEffect(() => {
@@ -104,7 +134,7 @@ export default function MeaDashboard({ session, onClose, onOpenClient, onToast }
 
   const reloadVisits = useCallback(() => { loadNextVisits(session).then(setVisits); }, [session]);
   useEffect(() => {
-    setData(null); setError(""); setIndirect(null);
+    setData(null); setError(""); setIndirect(null); setGroups(null);
     loadMeaData(session, mine)
       .then(d => {
         setData(d); setKey(k => d.campaigns.some(c => c.key === k && (showAll || c.active)) ? k : (d.campaigns.find(c => showAll || c.active) || d.campaigns[0])?.key || "");
@@ -124,6 +154,17 @@ export default function MeaDashboard({ session, onClose, onOpenClient, onToast }
   const camp = data?.campaigns.find(c => c.key === key);
   const inScope = (c: any) => !camp || taken.has(c.id) || meaTargets(camp, c);
   data?.clients.filter(inScope).forEach(c => counts[status(c.id)]++);
+  // Comptes par groupe (avant le filtre de groupe) pour la MEA choisie.
+  const groupRows = useMemo(() => {
+    if (!dataK || groupBy === "none") return [];
+    const m = new Map<string, Record<Status, number> & { total: number }>();
+    dataK.clients.filter(inScope).forEach(c => {
+      const g = groupOf(c.id);
+      const r = m.get(g) || { todo: 0, devis: 0, pris: 0, ne: 0, total: 0 };
+      r[status(c.id)]++; r.total++; m.set(g, r);
+    });
+    return Array.from(m.entries()).sort((a, b) => (a[0] === NO_GROUP ? 1 : 0) - (b[0] === NO_GROUP ? 1 : 0) || b[1].total - a[1].total || a[0].localeCompare(b[0], "fr"));
+  }, [dataK, groupBy, groupOf, key, taken]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const rows = useMemo(() => {
     if (!data) return [];
@@ -189,6 +230,7 @@ export default function MeaDashboard({ session, onClose, onOpenClient, onToast }
   };
   const total = data?.clients.length || 0;
   const GRID = "minmax(0, 2fr) 120px 140px minmax(0, 1.6fr) 92px";
+  const GGRID = "minmax(0, 2.4fr) repeat(4, minmax(64px, 0.7fr)) 64px";
 
   return (
     <div className="ov-full" style={{ position: "fixed", inset: 0, zIndex: 300, background: C.bg, display: "flex", flexDirection: "column" as const, fontFamily: "'DM Sans', sans-serif" }}>
@@ -316,6 +358,35 @@ export default function MeaDashboard({ session, onClose, onOpenClient, onToast }
           {!error && !data && <TubeLoader label="Chargement du suivi MEA…" />}
           {data && !data.campaigns.length && <div style={{ textAlign: "center" as const, color: C.muted, fontSize: 13, padding: 30 }}>Aucune MEA active.</div>}
           {data && camp && <>
+            {groupBy !== "none" && (
+              <div style={{ background: C.white, borderRadius: 14, border: `1px solid ${C.border}`, overflow: "hidden", marginBottom: 14 }}>
+                <div style={{ display: "grid", gridTemplateColumns: GGRID, gap: 10, padding: "9px 14px", fontSize: 11, fontWeight: 800, color: C.muted, textTransform: "uppercase" as const, letterSpacing: "0.05em", background: C.bg }}>
+                  <span>{groupBy === "reseau" ? "Adhérent réseau" : "Catégorie statistique"}{group !== null && <button onClick={() => setGroup(null)}
+                    style={{ marginLeft: 8, border: "none", background: "none", color: C.tealDark, fontSize: 11, fontWeight: 800, cursor: "pointer", fontFamily: "inherit", textTransform: "none" as const }}>× Tous</button>}</span>
+                  {(["todo", "devis", "pris", "ne"] as const).map(f => <span key={f} style={{ textAlign: "right" as const }}>{STAT[f].label}</span>)}
+                  <span style={{ textAlign: "right" as const }}>Taux</span>
+                </div>
+                {!groups && <div style={{ padding: 14, fontSize: 12, color: C.muted }}>Chargement…</div>}
+                {groups && groupRows.length === 0 && <div style={{ padding: 14, fontSize: 12, color: C.muted }}>Aucun client.</div>}
+                {groups && groupRows.map(([g, r]) => {
+                  const on = group === g;
+                  const elig = r.total - r.ne;
+                  return (
+                    <div key={g} onClick={() => setGroup(on ? null : g)} title={on ? "Toucher pour revenir à tous les groupes" : "Toucher pour n'afficher que ce groupe"}
+                      style={{ display: "grid", gridTemplateColumns: GGRID, gap: 10, alignItems: "center", padding: "8px 14px", borderTop: `1px solid ${C.border}`, cursor: "pointer", background: on ? C.tealSoft : "transparent" }}>
+                      <span style={{ fontSize: 13, fontWeight: 700, color: g === NO_GROUP ? C.muted : C.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" as const }}>
+                        {g} <span style={{ fontSize: 11.5, fontWeight: 600, color: C.muted }}>· {r.total} client{r.total > 1 ? "s" : ""}</span>
+                      </span>
+                      {(["todo", "devis", "pris", "ne"] as const).map(f => (
+                        <span key={f} onClick={e => { e.stopPropagation(); setGroup(g); setFilter(f); }} title={`Voir les clients « ${STAT[f].label} » de ce groupe`}
+                          style={{ textAlign: "right" as const, fontSize: 13.5, fontWeight: 800, color: r[f] ? STAT[f].color : C.border }}>{r[f]}</span>
+                      ))}
+                      <span style={{ textAlign: "right" as const, fontSize: 13, fontWeight: 800, color: C.tealDark }}>{elig ? Math.round((r.pris / elig) * 100) : 0} %</span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
             <div style={{ display: "grid", gridTemplateColumns: GRID, gap: 12, padding: "10px 14px 8px", fontSize: 11, fontWeight: 800, color: C.muted, textTransform: "uppercase" as const, letterSpacing: "0.05em" }}>
               <span style={{ display: "flex", alignItems: "center", gap: 6 }}>Client
                 <select value={kind} onChange={e => setKind(e.target.value as any)} title="Clients directs / indirects (étiquette « CA indirect »)"
@@ -329,6 +400,12 @@ export default function MeaDashboard({ session, onClose, onOpenClient, onToast }
                   <option value="ca_desc">CA N-1 ↓</option>
                   <option value="ca_asc">CA N-1 ↑</option>
                   <option value="name">Nom A→Z</option>
+                </select>
+                <select value={groupBy} onChange={e => { setGroupBy(e.target.value as GroupBy); setGroup(null); }} title="Regrouper les clients"
+                  style={{ height: 24, borderRadius: 6, border: `1px solid ${groupBy !== "none" ? C.teal : C.border}`, background: groupBy !== "none" ? C.tealSoft : C.white, fontSize: 11, fontWeight: 700, color: groupBy !== "none" ? C.tealDark : C.textSec, fontFamily: "inherit", textTransform: "none" as const }}>
+                  <option value="none">Sans regroupement</option>
+                  <option value="reseau">Par adhérent réseau</option>
+                  <option value="categorie">Par catégorie statistique</option>
                 </select>
               </span><span>Prochain RDV</span><span>{filter === "todo" || filter === "ne" ? "Offre à proposer" : "Offre"}</span><span>Note</span><span title="Client qui ne peut pas recevoir cette MEA : retiré du calcul de placement">N/A</span>
             </div>

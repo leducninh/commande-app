@@ -6,6 +6,12 @@ export interface ChangelogEntry { date: string; items: string[] }
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    date: "2026-12-17",
+    items: [
+      "Mes MEA : nouveau regroupement « Par adhérent réseau » ou « Par catégorie statistique » (à côté du tri) — pour la MEA choisie, un tableau donne par réseau / catégorie le nombre de clients À proposer, Devis en cours, Ont pris, N/A et le taux de placement. Toucher un groupe filtre tout l'écran sur ce groupe ; toucher un chiffre affiche directement ces clients.",
+    ],
+  },
+  {
     date: "2026-12-16",
     items: [
       "Gratuités (bouton cadeau) : le Type de gratuité est choisi avec les mêmes règles que le module Odoo « Automatisation des Gratuités » — frais de port, compte gratuité du client (Pertes et détériorés, WALA Logistique, Maison Dr.Hauschka, eShop, Formation, Interne, Grands Comptes, Matériel Animatrice / DC), Sacs, PLV, commande Réclamation, CHARIOT-ESHOP, Meuble, Kit animation ; Coffre DC sinon. Recalculé si le type de commande change, sauf s'il a été changé à la main.",
