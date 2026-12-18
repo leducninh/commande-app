@@ -23,9 +23,6 @@ const C = {
 const fmtEUR = (n: number) => new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR", maximumFractionDigits: 0 }).format(n);
 const toOdoo = (d: Date) => d.toISOString().slice(0, 19).replace("T", " ");
 type Status = "todo" | "devis" | "pris" | "ne";
-// Compteurs (non cliquables) : « Commandée » réunit commandes confirmées et devis en cours.
-type Tab = "todo" | "pris" | "ne";
-const TAB_LABEL: Record<Tab, string> = { todo: "À proposer", pris: "Commandée", ne: "N/A" };
 // Sous-groupes de la liste, dans cet ordre.
 const STATUS_ORDER: Status[] = ["todo", "pris", "ne", "devis"];
 const STATUS_LABEL: Record<Status, string> = { todo: "À proposer", pris: "Commandée", ne: "N/A", devis: "En devis" };
@@ -234,8 +231,6 @@ export default function MeaDashboard({ session, onClose, onOpenClient, onToast }
     setBdcBusy(false);
   };
   const total = data?.clients.length || 0;
-  // Onglets : « Commandée » regroupe les commandes confirmées et les devis en cours.
-  const tabCount: Record<Tab, number> = { todo: counts.todo, pris: counts.pris + counts.devis, ne: counts.ne };
   const eligible = counts.todo + counts.devis + counts.pris;
   const pctTook = eligible ? Math.round((counts.pris / eligible) * 100) : 0;
   const nFilters = (kind !== "all" ? 1 : 0) + (sortBy !== "ca_desc" ? 1 : 0);
@@ -366,21 +361,13 @@ export default function MeaDashboard({ session, onClose, onOpenClient, onToast }
                 )}
               </div>
 
-              {/* Compteurs (affichage seul) + regroupement + recherche + filtres */}
+              {/* Regroupement + recherche + filtres */}
               {camp && (
                 <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 14, flexWrap: "wrap" as const }}>
-                  {(["todo", "pris", "ne"] as const).map(f => (
-                    <span key={f} style={{ ...pill(false), display: "inline-flex", alignItems: "center", cursor: "default" }}>
-                      {TAB_LABEL[f]} <b style={{ marginLeft: 4 }}>{tabCount[f]}</b>
-                    </span>
-                  ))}
                   {/* Regroupement : toujours visible */}
-                  <select value={groupBy} onChange={e => { setGroupBy(e.target.value as GroupBy); setOpenGroups(new Set()); }} title="Regrouper les clients"
-                    style={{ ...pill(groupBy !== "none"), padding: "0 10px" }}>
-                    <option value="none">Sans regroupement</option>
-                    <option value="reseau">Par adhérent réseau</option>
-                    <option value="categorie">Par catégorie statistique</option>
-                  </select>
+                  {([["none", "Sans regroupement"], ["reseau", "Adhérent réseau"], ["categorie", "Catégorie statistique"]] as [GroupBy, string][]).map(([v, l]) => (
+                    <button key={v} onClick={() => { setGroupBy(v); setOpenGroups(new Set()); }} style={pill(groupBy === v)}>{l}</button>
+                  ))}
                   <div style={{ flex: 1 }} />
                   <input value={q} onChange={e => setQ(e.target.value)} placeholder="Chercher un client…"
                     style={{ width: 200, height: 34, padding: "0 12px", borderRadius: 999, border: `1.5px solid ${C.border}`, fontSize: 13, fontFamily: "inherit", outline: "none" }} />
