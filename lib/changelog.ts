@@ -8,9 +8,10 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     date: "2026-12-17",
     items: [
-      "Mes MEA : écran simplifié — en haut, la MEA (liste déroulante) et sa progression (« 45 clients sur 91 ont pris »), puis les compteurs À proposer / Ont pris (devis en cours compris) / N/A (affichage seul : la liste montre tous les clients, chacun avec son état) et la recherche. Les réglages rares sont rangés : bouton « Filtres » (directs / indirects, tri) et menu ⋯ (tous les clients, MEA terminées, BDC Excel).",
+      "Mes MEA : écran simplifié — en haut, la MEA (liste déroulante) et sa progression (« Commandée : 45 clients sur 91 »), puis les compteurs À proposer / Commandée (devis en cours compris) / N/A (affichage seul : la liste montre tous les clients, chacun avec son état) et la recherche. Les réglages rares sont rangés : bouton « Filtres » (directs / indirects, tri) et menu ⋯ (tous les clients, MEA terminées, BDC Excel).",
       "Mes MEA : chaque client tient sur une ligne (nom, ville, CA N-1, offre prévue, prochain RDV) ; le toucher ouvre un panneau avec l'offre à proposer, la note, « Planifier un RDV » et N/A.",
-      "Mes MEA, liste : les clients sont rangés par état — À proposer, Ont pris, N/A, En devis — chaque état se déplie au toucher pour montrer ses clients. Avec le regroupement par adhérent réseau ou catégorie statistique (toujours visible à côté des compteurs) : toucher un réseau montre ses états, puis toucher un état montre ses clients.",
+      "Mes MEA : « Ont pris » devient « Commandée » ; le nombre de clients est affiché à côté de chaque état, entre parenthèses (« À proposer (30) »).",
+      "Mes MEA, liste : les clients sont rangés par état — À proposer, Commandée, N/A, En devis — chaque état se déplie au toucher pour montrer ses clients. Avec le regroupement par adhérent réseau ou catégorie statistique (toujours visible à côté des compteurs) : toucher un réseau montre ses états, puis toucher un état montre ses clients.",
     ],
   },
   {

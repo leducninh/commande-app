@@ -1,6 +1,6 @@
 "use client";
 // Tableau de bord « Mes MEA » (écran indépendant, ouvert depuis l'accueil) :
-// pour chaque MEA active, les clients du commercial qui ont pris / ont un devis /
+// pour chaque MEA active, les clients du commercial qui ont commandé / ont un devis /
 // sont à proposer, leur prochain RDV (ou « Planifier ») et la prévision du
 // commercial (offre envisagée + note) — pour préparer ses RDV.
 import LogoutButton from "@/components/LogoutButton";
@@ -23,16 +23,16 @@ const C = {
 const fmtEUR = (n: number) => new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR", maximumFractionDigits: 0 }).format(n);
 const toOdoo = (d: Date) => d.toISOString().slice(0, 19).replace("T", " ");
 type Status = "todo" | "devis" | "pris" | "ne";
-// Compteurs (non cliquables) : « Ont pris » réunit commandes confirmées et devis en cours.
+// Compteurs (non cliquables) : « Commandée » réunit commandes confirmées et devis en cours.
 type Tab = "todo" | "pris" | "ne";
-const TAB_LABEL: Record<Tab, string> = { todo: "À proposer", pris: "Ont pris", ne: "N/A" };
+const TAB_LABEL: Record<Tab, string> = { todo: "À proposer", pris: "Commandée", ne: "N/A" };
 // Sous-groupes de la liste, dans cet ordre.
 const STATUS_ORDER: Status[] = ["todo", "pris", "ne", "devis"];
-const STATUS_LABEL: Record<Status, string> = { todo: "À proposer", pris: "Ont pris", ne: "N/A", devis: "En devis" };
+const STATUS_LABEL: Record<Status, string> = { todo: "À proposer", pris: "Commandée", ne: "N/A", devis: "En devis" };
 const STAT: Record<Status, { label: string; color: string; soft: string }> = {
   todo: { label: "À proposer", color: "#334155", soft: "#eef2f6" },
   devis: { label: "Devis en cours", color: "#ea580c", soft: "#fff7ed" },
-  pris: { label: "Ont pris", color: "#16a34a", soft: "#f0fdf4" },
+  pris: { label: "Commandée", color: "#16a34a", soft: "#f0fdf4" },
   ne: { label: "N/A", color: "#94a3b8", soft: "#f1f5f9" },
 };
 
@@ -234,7 +234,7 @@ export default function MeaDashboard({ session, onClose, onOpenClient, onToast }
     setBdcBusy(false);
   };
   const total = data?.clients.length || 0;
-  // Onglets : « Ont pris » regroupe les commandes confirmées et les devis en cours.
+  // Onglets : « Commandée » regroupe les commandes confirmées et les devis en cours.
   const tabCount: Record<Tab, number> = { todo: counts.todo, pris: counts.pris + counts.devis, ne: counts.ne };
   const eligible = counts.todo + counts.devis + counts.pris;
   const pctTook = eligible ? Math.round((counts.pris / eligible) * 100) : 0;
@@ -282,7 +282,7 @@ export default function MeaDashboard({ session, onClose, onOpenClient, onToast }
     );
   };
 
-  // Niveau « statut » dépliable : À proposer / Ont pris / N/A / En devis, puis
+  // Niveau « statut » dépliable : À proposer / Commandée / N/A / En devis, puis
   // les clients au clic. Sous un groupe (réseau, catégorie) ou directement.
   const toggle = (k: string) => setOpenGroups(s => { const n = new Set(s); n.has(k) ? n.delete(k) : n.add(k); return n; });
   const renderStatuses = (list: any[], prefix: string, indent: number) => {
@@ -295,8 +295,7 @@ export default function MeaDashboard({ session, onClose, onOpenClient, onToast }
         <div key={k} style={{ borderTop: bi || prefix ? `1px solid ${C.border}` : "none" }}>
           <div onClick={() => toggle(k)} style={{ display: "flex", alignItems: "center", gap: 10, padding: `11px 16px 11px ${indent}px`, cursor: "pointer", background: open ? STAT[st].soft : C.white }}>
             <span style={{ width: 12, fontSize: 10, color: C.muted, transform: open ? "rotate(90deg)" : "none", transition: "transform .15s" }}>▶</span>
-            <span style={{ flex: 1, fontSize: 13.5, fontWeight: 800, color: STAT[st].color }}>{STATUS_LABEL[st]}</span>
-            <span style={{ fontSize: 13.5, fontWeight: 800, color: STAT[st].color }}>{cs.length}</span>
+            <span style={{ flex: 1, fontSize: 13.5, fontWeight: 800, color: STAT[st].color }}>{STATUS_LABEL[st]} ({cs.length})</span>
           </div>
           {open && cs.map((c, i) => renderRow(c, i, indent + 24))}
         </div>
@@ -357,7 +356,7 @@ export default function MeaDashboard({ session, onClose, onOpenClient, onToast }
                 {camp && (
                   <div style={{ flex: "1 1 260px", minWidth: 0 }}>
                     <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 8 }}>
-                      <span style={{ fontSize: 13, color: C.textSec }}><b style={{ fontSize: 15, color: C.text }}>{counts.pris}</b> client{counts.pris > 1 ? "s" : ""} sur {eligible} ont pris</span>
+                      <span style={{ fontSize: 13, color: C.textSec }}>Commandée : <b style={{ fontSize: 15, color: C.text }}>{counts.pris}</b> client{counts.pris > 1 ? "s" : ""} sur {eligible}</span>
                       <span style={{ fontSize: 18, fontWeight: 800, color: C.tealDark }}>{pctTook} %</span>
                     </div>
                     <div style={{ height: 6, borderRadius: 3, background: "rgba(15,23,42,0.07)", marginTop: 6, overflow: "hidden" }}>
@@ -436,7 +435,7 @@ export default function MeaDashboard({ session, onClose, onOpenClient, onToast }
                       <span style={{ width: 12, fontSize: 10, color: C.muted, transform: open ? "rotate(90deg)" : "none", transition: "transform .15s" }}>▶</span>
                       <span style={{ flex: 1, minWidth: 0, fontSize: 14, fontWeight: 800, color: g === NO_GROUP ? C.muted : C.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" as const }}>{g}</span>
                       <span style={{ fontSize: 12.5, color: C.textSec, whiteSpace: "nowrap" as const }}>
-                        <b style={{ color: STAT.todo.color }}>{r.todo}</b> à proposer · <b style={{ color: C.green }}>{r.pris + r.devis}</b> ont pris
+                        <b style={{ color: STAT.todo.color }}>{r.todo}</b> à proposer · <b style={{ color: C.green }}>{r.pris + r.devis}</b> commandée
                       </span>
                       <span style={{ width: 44, textAlign: "right" as const, fontSize: 13, fontWeight: 800, color: C.tealDark }}>{elig ? Math.round((r.pris / elig) * 100) : 0} %</span>
                     </div>
@@ -471,7 +470,7 @@ export default function MeaDashboard({ session, onClose, onOpenClient, onToast }
 
               {t ? (
                 <div style={{ padding: "10px 12px", borderRadius: 10, background: t.state === "pris" ? C.greenSoft : C.orangeSoft, color: t.state === "pris" ? C.green : C.orange, fontSize: 13, fontWeight: 700 }}>
-                  {t.state === "pris" ? "A pris" : "Devis en cours"} : {t.offers.join(", ")}
+                  {t.state === "pris" ? "Commandée" : "Devis en cours"} : {t.offers.join(", ")}
                   <div style={{ fontSize: 12, fontWeight: 600, marginTop: 2 }}>{t.orders.join(", ")}</div>
                 </div>
               ) : (
