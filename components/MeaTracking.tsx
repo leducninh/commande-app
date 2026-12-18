@@ -23,9 +23,12 @@ const C = {
 const fmtEUR = (n: number) => new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR", maximumFractionDigits: 0 }).format(n);
 const toOdoo = (d: Date) => d.toISOString().slice(0, 19).replace("T", " ");
 type Status = "todo" | "devis" | "pris" | "ne";
-// Onglets de la liste : « Ont pris » réunit commandes confirmées et devis en cours.
+// Compteurs (non cliquables) : « Ont pris » réunit commandes confirmées et devis en cours.
 type Tab = "todo" | "pris" | "ne";
 const TAB_LABEL: Record<Tab, string> = { todo: "À proposer", pris: "Ont pris", ne: "N/A" };
+// Sous-groupes de la liste, dans cet ordre.
+const STATUS_ORDER: Status[] = ["todo", "pris", "ne", "devis"];
+const STATUS_LABEL: Record<Status, string> = { todo: "À proposer", pris: "Ont pris", ne: "N/A", devis: "En devis" };
 const STAT: Record<Status, { label: string; color: string; soft: string }> = {
   todo: { label: "À proposer", color: "#334155", soft: "#eef2f6" },
   devis: { label: "Devis en cours", color: "#ea580c", soft: "#fff7ed" },
@@ -126,7 +129,6 @@ export default function MeaDashboard({ session, onClose, onOpenClient, onToast }
   const [visits, setVisits] = useState<Map<number, Date>>(new Map());
   const [error, setError] = useState("");
   const [key, setKey] = useState("");
-  const [tab, setTab] = useState<Tab>("todo");
   const [q, setQ] = useState("");
   const [saving, setSaving] = useState<string | null>(null);
   const [err, setErr] = useState("");
@@ -175,12 +177,11 @@ export default function MeaDashboard({ session, onClose, onOpenClient, onToast }
     const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
     return data.clients
       .filter(inScope)
-      .filter(c => { const st = status(c.id); return tab === "pris" ? st === "pris" || st === "devis" : st === tab; })
       .filter(c => words.every(w => `${c.name} ${c.city || ""} ${c.ref || ""}`.toLowerCase().includes(w)))
       .sort((a, b) => sortBy === "name" ? String(a.name).localeCompare(String(b.name), "fr")
         : sortBy === "ca_asc" ? (Number(a.x_ca_n_1) || 0) - (Number(b.x_ca_n_1) || 0)
         : (Number(b.x_ca_n_1) || 0) - (Number(a.x_ca_n_1) || 0));
-  }, [data, taken, tab, q, sortBy]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [data, taken, q, sortBy]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const save = async (clientId: number, patch: Partial<Plan>) => {
     if (!data) return;
@@ -247,14 +248,14 @@ export default function MeaDashboard({ session, onClose, onOpenClient, onToast }
   const choice = (on: boolean) => ({ ...pill(on), height: 30, fontSize: 12.5 });
 
   // Ligne client épurée : nom / ville · CA, prochain RDV, état ; toucher → panneau.
-  const renderRow = (c: any, i: number, nested = false) => {
+  const renderRow = (c: any, i: number, indent = 16) => {
     const t = taken.get(c.id);
     const plan = data!.plans.get(planKey(key, c.id));
     const next = visits.get(c.id);
     const planned = plan?.offerId ? camp?.offers.find(o => o.id === plan.offerId)?.variant : "";
     return (
       <div key={c.id} role="button" tabIndex={0} onClick={() => setSelected(c.id)} onKeyDown={e => { if (e.key === "Enter") setSelected(c.id); }}
-        style={{ display: "flex", alignItems: "center", gap: 14, padding: `12px 16px 12px ${nested ? 40 : 16}px`, borderTop: i || nested ? `1px solid ${C.border}` : "none", cursor: "pointer",
+        style={{ display: "flex", alignItems: "center", gap: 14, padding: `12px 16px 12px ${indent}px`, borderTop: i || indent > 16 ? `1px solid ${C.border}` : "none", cursor: "pointer",
           background: selected === c.id ? C.tealSoft : "transparent" }}>
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontSize: 14, fontWeight: 700, color: C.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" as const }}>{c.name}</div>
@@ -267,6 +268,8 @@ export default function MeaDashboard({ session, onClose, onOpenClient, onToast }
             color: t.state === "pris" ? C.green : C.orange, background: t.state === "pris" ? C.greenSoft : C.orangeSoft }}>
             {t.state === "devis" ? "Devis · " : ""}{t.offers.join(", ")}
           </span>
+        ) : status(c.id) === "ne" ? (
+          <span style={{ fontSize: 12, fontWeight: 700, padding: "3px 9px", borderRadius: 999, color: STAT.ne.color, background: STAT.ne.soft }}>N/A</span>
         ) : planned ? (
           <span style={{ maxWidth: 220, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" as const, fontSize: 12, fontWeight: 700, padding: "3px 9px", borderRadius: 999, color: C.tealDark, background: C.tealSoft }}>{planned}</span>
         ) : null}
@@ -277,6 +280,28 @@ export default function MeaDashboard({ session, onClose, onOpenClient, onToast }
         <span style={{ color: C.muted, fontSize: 16 }}>›</span>
       </div>
     );
+  };
+
+  // Niveau « statut » dépliable : À proposer / Ont pris / N/A / En devis, puis
+  // les clients au clic. Sous un groupe (réseau, catégorie) ou directement.
+  const toggle = (k: string) => setOpenGroups(s => { const n = new Set(s); n.has(k) ? n.delete(k) : n.add(k); return n; });
+  const renderStatuses = (list: any[], prefix: string, indent: number) => {
+    const blocks = STATUS_ORDER.map(st => ({ st, cs: list.filter(c => status(c.id) === st) })).filter(b => b.cs.length);
+    if (!blocks.length) return <div style={{ padding: `10px 16px 12px ${indent}px`, fontSize: 12, color: C.muted, borderTop: prefix ? `1px solid ${C.border}` : "none" }}>Aucun client.</div>;
+    return blocks.map(({ st, cs }, bi) => {
+      const k = `${prefix}|${st}`;
+      const open = openGroups.has(k);
+      return (
+        <div key={k} style={{ borderTop: bi || prefix ? `1px solid ${C.border}` : "none" }}>
+          <div onClick={() => toggle(k)} style={{ display: "flex", alignItems: "center", gap: 10, padding: `11px 16px 11px ${indent}px`, cursor: "pointer", background: open ? STAT[st].soft : C.white }}>
+            <span style={{ width: 12, fontSize: 10, color: C.muted, transform: open ? "rotate(90deg)" : "none", transition: "transform .15s" }}>▶</span>
+            <span style={{ flex: 1, fontSize: 13.5, fontWeight: 800, color: STAT[st].color }}>{STATUS_LABEL[st]}</span>
+            <span style={{ fontSize: 13.5, fontWeight: 800, color: STAT[st].color }}>{cs.length}</span>
+          </div>
+          {open && cs.map((c, i) => renderRow(c, i, indent + 24))}
+        </div>
+      );
+    });
   };
 
   return (
@@ -342,13 +367,13 @@ export default function MeaDashboard({ session, onClose, onOpenClient, onToast }
                 )}
               </div>
 
-              {/* Onglets + recherche + filtres */}
+              {/* Compteurs (affichage seul) + regroupement + recherche + filtres */}
               {camp && (
                 <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 14, flexWrap: "wrap" as const }}>
                   {(["todo", "pris", "ne"] as const).map(f => (
-                    <button key={f} onClick={() => setTab(f)} style={pill(tab === f)}>
+                    <span key={f} style={{ ...pill(false), display: "inline-flex", alignItems: "center", cursor: "default" }}>
                       {TAB_LABEL[f]} <b style={{ marginLeft: 4 }}>{tabCount[f]}</b>
-                    </button>
+                    </span>
                   ))}
                   {/* Regroupement : toujours visible */}
                   <select value={groupBy} onChange={e => { setGroupBy(e.target.value as GroupBy); setOpenGroups(new Set()); }} title="Regrouper les clients"
@@ -400,13 +425,13 @@ export default function MeaDashboard({ session, onClose, onOpenClient, onToast }
               {(groupBy === "none" ? rows.length === 0 : groupRows.length === 0) && <div style={{ textAlign: "center" as const, color: C.muted, fontSize: 13, padding: 30 }}>
                 {total === 0 && mine ? "Aucun client n'a ton nom comme Vendeur dans Odoo — menu ⋯ › « Voir tous les clients »." : "Aucun client."}
               </div>}
-              {groupBy === "none" ? rows.map((c, i) => renderRow(c, i)) : groupRows.map(([g, r], gi) => {
+              {groupBy === "none" ? (rows.length ? renderStatuses(rows, "", 16) : null) : groupRows.map(([g, r], gi) => {
                 const open = openGroups.has(g);
                 const list = rows.filter(c => groupOf(c.id) === g);
                 const elig = r.total - r.ne;
                 return (
                   <div key={g} style={{ borderTop: gi ? `1px solid ${C.border}` : "none" }}>
-                    <div onClick={() => setOpenGroups(s => { const n = new Set(s); n.has(g) ? n.delete(g) : n.add(g); return n; })}
+                    <div onClick={() => toggle(g)}
                       style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 16px", cursor: "pointer", background: open ? C.tealSoft : C.white }}>
                       <span style={{ width: 12, fontSize: 10, color: C.muted, transform: open ? "rotate(90deg)" : "none", transition: "transform .15s" }}>▶</span>
                       <span style={{ flex: 1, minWidth: 0, fontSize: 14, fontWeight: 800, color: g === NO_GROUP ? C.muted : C.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" as const }}>{g}</span>
@@ -415,8 +440,7 @@ export default function MeaDashboard({ session, onClose, onOpenClient, onToast }
                       </span>
                       <span style={{ width: 44, textAlign: "right" as const, fontSize: 13, fontWeight: 800, color: C.tealDark }}>{elig ? Math.round((r.pris / elig) * 100) : 0} %</span>
                     </div>
-                    {open && (list.length ? list.map((c, i) => renderRow(c, i, true))
-                      : <div style={{ padding: "10px 16px 12px 40px", fontSize: 12, color: C.muted, borderTop: `1px solid ${C.border}` }}>Aucun client « {TAB_LABEL[tab]} » dans ce groupe.</div>)}
+                    {open && renderStatuses(list, g, 40)}
                   </div>
                 );
               })}
