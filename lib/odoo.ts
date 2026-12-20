@@ -116,6 +116,15 @@ function persistRefreshedSession(session: OdooSession, newSessionId?: string | n
   } catch {}
 }
 
+// État réseau vu par les appels Odoo (pastille « Hors ligne » de toutes les
+// pages, components/OfflineIndicator) : signalé seulement quand il change.
+let _netOk = true;
+function signalNet(ok: boolean) {
+  if (ok === _netOk || typeof window === "undefined") return;
+  _netOk = ok;
+  try { window.dispatchEvent(new CustomEvent("odoo:net", { detail: { ok } })); } catch {}
+}
+
 async function call(session: OdooSession, endpoint: string, params: any) {
   // Lectures : copie locale à chaque succès, et dernière réponse connue sans
   // réseau (lib/rpcCache) — toutes les pages restent consultables hors ligne.
@@ -124,8 +133,10 @@ async function call(session: OdooSession, endpoint: string, params: any) {
     const { result, sessionId: refreshed } = await rpc(session.config, endpoint, params, session.sessionId);
     persistRefreshedSession(session, refreshed);
     if (keys) { remember(keys, result); rememberRecords(session.config?.db || "", session.uid, params, result); }
+    signalNet(true);
     return result;
   } catch (e) {
+    if (isNetworkError(e)) signalNet(false);
     if (keys && isNetworkError(e)) {
       // RDV : filtre local sur tous les RDV connus (toute période déjà vue).
       const recs = await recallRecords(session.config?.db || "", session.uid, params);
