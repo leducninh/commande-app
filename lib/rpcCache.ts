@@ -10,7 +10,7 @@
 // chaque jour) : sert de secours si la clé exacte n'a jamais été vue.
 import { kvGet, kvSet, STORES } from "@/lib/localdb";
 
-const READ_METHODS = /^(search_read|read|search|search_count|search_fetch|fields_get|read_group|web_read_group|web_search_read|web_read|name_search|name_get|default_get|check_access_rights|has_group|get_views|load_views)$/;
+const READ_METHODS = /^(search_read|read|search|search_count|search_fetch|fields_get|read_group|formatted_read_group|read_progress_bar|web_read_group|web_search_read|web_read|name_search|name_get|default_get|check_access_rights|has_group|get_views|load_views)$/;
 export const isReadMethod = (method: string) => READ_METHODS.test(method || "");
 
 // JSON à clés triées : même requête → même clé, quel que soit l'ordre des champs.
@@ -21,12 +21,34 @@ function stable(v: any): string {
 }
 const DATE_RE = /\d{4}-\d{2}-\d{2}(?:[ T]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?Z?)?/g;
 
+// Date → repère RELATIF (aujourd'hui, demain, début du mois, 1er janvier…) :
+// « CA du jour », « du mois », « depuis le 1er janvier » gardent chacun leur
+// propre clé d'un jour à l'autre, sans jamais se mélanger.
+const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+function relDate(match: string): string {
+  const day = match.slice(0, 10);
+  const now = new Date();
+  const y = now.getFullYear(), m = now.getMonth(), dd = now.getDate();
+  const marks: [string, string][] = [
+    [ymd(now), "T"], [ymd(new Date(y, m, dd + 1)), "T+1"], [ymd(new Date(y, m, dd - 1)), "T-1"],
+    [now.toISOString().slice(0, 10), "T"],   // « aujourd'hui » en UTC (dates Odoo)
+    [ymd(new Date(y, m, 1)), "M0"], [ymd(new Date(y, m + 1, 1)), "M+1"], [ymd(new Date(y, m - 1, 1)), "M-1"],
+    [ymd(new Date(y, m + 1, 0)), "ME0"],
+    [`${y}-01-01`, "Y0"], [`${y + 1}-01-01`, "Y+1"], [`${y - 1}-01-01`, "Y-1"],
+    [`${y}-12-31`, "YE0"], [`${y - 1}-12-31`, "YE-1"],
+  ];
+  const hit = marks.find(([d]) => d === day);
+  if (hit) return hit[1];
+  const diff = Math.round((new Date(day + "T00:00:00").getTime() - new Date(y, m, dd).getTime()) / 86400000);
+  return `T${diff >= 0 ? "+" : ""}${diff}`;
+}
+
 export function cacheKeys(db: string, uid: number, endpoint: string, params: any): { exact: string; loose: string } | null {
   if (endpoint !== "/web/dataset/call_kw" || !params || !isReadMethod(params.method)) return null;
   const { model, method, args, kwargs } = params;
   const base = `${db}|${uid}|${model}|${method}|`;
   const body = stable([args || [], kwargs || {}]);
-  return { exact: base + body, loose: "~" + base + body.replace(DATE_RE, "D") };
+  return { exact: base + body, loose: "~" + base + body.replace(DATE_RE, relDate) };
 }
 
 // Trop gros pour valoir une copie (le catalogue complet a déjà son propre cache).

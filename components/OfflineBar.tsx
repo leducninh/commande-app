@@ -122,7 +122,7 @@ export default function OfflineBar({
       const res = await sync.preloadCatalog(session, setProgress);
       // Puis les données de TOUTES les pages (tableau de bord, MEA, agenda,
       // préparation des prochains RDV…) : copiées dans le cache des lectures.
-      const pages = await preloadOffline(session, setProgress);
+      const pages = await preloadOffline(session, setProgress, { full: true });
       try { localStorage.setItem("flow_pages_preload_at", String(Date.now())); } catch {}
       if (pages.errors.length) onToast?.(`Hors-ligne : ${pages.errors.length} écran(s) non préchargé(s) — ${pages.errors[0]}`, "error");
       // Rend visible un éventuel échec du chargement MEA (au lieu de l'ignorer).

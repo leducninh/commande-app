@@ -8,6 +8,8 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     date: "2026-12-20",
     items: [
+      "Hors ligne : CA Équipes s'affiche aussi sans réseau (ses lectures Odoo 19 n'étaient pas gardées). Les chiffres du jour, du mois et de l'année restent bien séparés d'un jour à l'autre.",
+      "Hors ligne : « Télécharger » prépare maintenant la fiche et tout l'historique de chacun de mes clients (commandes, factures, palmarès, MEA, gratuités de l'année en cours), par ordre de CA — plus seulement ceux des prochains RDV. Le rafraîchissement automatique (toutes les 12 h) reste limité aux clients des 14 prochains jours.",
       "Hors ligne : toutes les pages restent utilisables sans réseau (tableau de bord, Mes MEA, préparation de RDV, agenda et planning, priorités de visite, CA équipes, historique et détail des commandes / factures, documents, signatures, commandes portail, messages, rapport périmés…) avec les données de leur dernier passage en ligne. La pastille réseau indique « Hors ligne · données du … ».",
       "Hors ligne : « Télécharger » (pastille réseau) prépare aussi toutes les pages — tableau de bord, MEA, agenda de -12 à +4 mois, documents, signatures, et pour les clients des RDV des 14 prochains jours la préparation de RDV et l'historique. Rafraîchi tout seul en arrière-plan (toutes les 12 h) quand on est en ligne.",
       "Hors ligne : les enregistrements partent en file et sont envoyés au retour du réseau — offre prévue / note / N/A des MEA (Mes MEA et Préparer le RDV), message sur une commande, validation DC d'une commande portail, modification d'une commande portail, échange de périmés, contrats (envoi par e-mail, relance, annulation, nouveau signataire). S'ajoutent aux commandes, notes, RDV et reprises de périmés, déjà en file.",

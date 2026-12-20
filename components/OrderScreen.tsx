@@ -3378,9 +3378,7 @@ function ClientHub({ session, client, hasDraft, onPrep, onOrder, onHistory, onAp
         const yearAgoStr = toOdooDateStr(yearAgo);
         // Limite 0 = toutes les commandes (2 champs légers) — avant, le plafond de
         // 300 faussait le compteur et le CA des gros clients.
-        const rows = await odoo.searchRead(session, "sale.order",
-          [["partner_id", "=", client.id], ["state", "in", ["sale", "done"]]],
-          ["amount_total", "date_order"], 0, "date_order desc");
+        const rows = await readClientStats(session, client.id);
         if (cancelled) return;
         const ca = rows
           .filter((r: any) => r.date_order && r.date_order >= yearAgoStr)
@@ -3573,6 +3571,108 @@ function num(v: unknown): number { return typeof v === "number" && isFinite(v) ?
 // ═══════════════════════════════════════════════════════════════════════════
 // HISTORIQUE DES COMMANDES — devis/commandes passés de ce client
 // ═══════════════════════════════════════════════════════════════════════════
+// Lectures de la fiche / de l'historique client, partagées avec le préchargement
+// hors ligne (mêmes requêtes = mêmes entrées du cache des lectures).
+const readClientStats = (session: odoo.OdooSession, id: number) => odoo.searchRead(session, "sale.order",
+  [["partner_id", "=", id], ["state", "in", ["sale", "done"]]], ["amount_total", "date_order"], 0, "date_order desc");
+const readClientOrders = (session: odoo.OdooSession, id: number) => odoo.searchRead(session, "sale.order",
+  [["partner_id", "=", id]], ["id", "name", "date_order", "amount_total", "state"], 60, "date_order desc");
+const readGiftQuotas = (session: odoo.OdooSession, id: number) => odoo.searchRead(session, "res.partner", [["id", "=", id]], GIFT_FIELDS, 1);
+
+// Tout ce que la fiche client et son historique (année en cours) lisent :
+// appelé par « Télécharger » pour chaque client (lib/offlinePreload).
+export async function warmClient(session: odoo.OdooSession, client: any) {
+  const y = new Date().getFullYear();
+  const d = new Date();
+  const range = { from: `${y}-01-01`, to: `${y}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}` };
+  const { loadInvoices } = await import("@/components/InvoiceHistory");
+  await Promise.all([readClientStats(session, client.id), readClientOrders(session, client.id), readGiftQuotas(session, client.id)]);
+  for (const mode of ["mea", "ranking", "gifts"] as const) await loadClientAnalytics(session, client, mode, y, range);
+  await loadInvoices(session, client, y);
+}
+
+// Onglets Palmarès / MEA / Gratuités de l'historique client : même fonction pour
+// l'écran et pour le préchargement hors ligne (lib/offlinePreload).
+export async function loadClientAnalytics(session: odoo.OdooSession, client: any, mode: "ranking" | "mea" | "gifts", year: number, rkRange: { from: string; to: string }) {
+    const start = `${year}-01-01 00:00:00`;
+    const end = `${year}-12-31 23:59:59`;
+    // TOUTES les fiches du client (société, adresses, doublons du même code) :
+    // une MEA passée sur l'adresse de livraison n'apparaissait pas.
+    const [m, family] = await Promise.all([
+      orderMeta(session).catch(() => ({ implantValues: [], typeOptions: [] } as OrderMeta)),
+      resolveClientFamily(session, client).catch(() => [client.id]),
+    ]);
+    const out: any = { meta: m };
+    const extra = [m.offersField, m.typeField].filter((f): f is string => !!f);
+    const orderFields = ["id", "name", "date_order", "amount_total", "state", "sale_order_template_id", ...extra];
+    const inYear = [["partner_id", "child_of", family], ["date_order", ">=", start], ["date_order", "<=", end]];
+    const yearOrders = await odoo.searchRead(session, "sale.order",
+      [...inYear, ["state", "in", ["sale", "done"]]], orderFields, 300, "date_order desc");
+
+    // MEA = commande portant des « Offres commandées » (ou un modèle de
+    // devis), hors devis d'implantation, affichés à part.
+    if (mode === "mea") {
+      const mea = yearOrders.filter((o: any) => isMea(o, m) && !isImplantation(o, m));
+      // Implantations : devis non confirmés compris (c'est souvent leur état).
+      const allYear = await odoo.searchRead(session, "sale.order",
+        [...inYear, ["state", "!=", "cancel"]], orderFields, 300, "date_order desc");
+        out.implant = allYear.filter((o: any) => isImplantation(o, m));
+      out.offerLabels = await offerNames(session, mea, m);
+      out.mea = mea;
+    }
+
+    // Palmarès : quantités vendues sur la période choisie, comparées à la
+    // même période N-1 (articles achetés en N-1 seulement compris : ce sont
+    // les plus grosses baisses).
+    if (mode === "ranking") {
+      const shift = (d: string) => `${Number(d.slice(0, 4)) - 1}${d.slice(4)}`;
+      // Quantités LIVRÉES : mouvements de stock terminés vers le client,
+      // moins les retours, sans les gratuités (comme « Préparer le RDV »).
+      const period = (from: string, to: string) => deliveredMoves(session, [["picking_id.partner_id", "child_of", family]], from, to);
+      const [cur, prev] = await Promise.all([period(rkRange.from, rkRange.to), period(shift(rkRange.from), shift(rkRange.to))]);
+        const agg = new Map<number, { name: string; qty: number; times: number; total: number; qtyN1: number; totalN1: number; orders: Set<number> }>();
+      const add = (l: DeliveredRow, n1: boolean) => {
+        if (l.archived) return;   // produit archivé : sans intérêt dans les stats
+        const c = agg.get(l.pid) || { name: l.label, qty: 0, times: 0, total: 0, qtyN1: 0, totalN1: 0, orders: new Set<number>() };
+        if (n1) { c.qtyN1 += l.qty; c.totalN1 += l.amount; }
+        else { c.qty += l.qty; c.total += l.amount; if (l.picking && l.qty > 0) c.orders.add(l.picking); c.times = c.orders.size; }
+        agg.set(l.pid, c);
+      };
+      cur.forEach(l => add(l, false)); prev.forEach(l => add(l, true));
+      out.ranking = Array.from(agg.values());
+    }
+
+    // Gratuités consommées sur l'année : lignes portant un type_gratuit.
+    // Les quotas Odoo n'ont pas d'historique, c'est la seule façon d'avoir
+    // les années précédentes.
+    if (mode === "gifts") {
+      if (!yearOrders.length) { out.giftLines = []; }
+      else {
+        const ids = yearOrders.map((o: any) => o.id);
+        const lines = await odoo.searchRead(session, "sale.order.line",
+          [["order_id", "in", ids], ["type_gratuit", "!=", false], ["display_type", "=", false]],
+          ["product_uom_qty", "type_gratuit", "product_id", "order_id"], 2000);
+            const oDate = new Map<number, string>(yearOrders.map((o: any) => [o.id, String(o.date_order || "")]));
+        const agg = new Map<string, { qty: number; lines: number; detail: { product: string; qty: number; order: string; date: string }[] }>();
+        for (const l of lines) {
+          const key = String(l.type_gratuit || "");
+          if (!key) continue;
+          const cur = agg.get(key) || { qty: 0, lines: 0, detail: [] };
+          cur.qty += l.product_uom_qty || 0; cur.lines += 1;
+          const oid = Array.isArray(l.order_id) ? l.order_id[0] : 0;
+          cur.detail.push({ product: Array.isArray(l.product_id) ? String(l.product_id[1]) : "", qty: l.product_uom_qty || 0,
+            order: Array.isArray(l.order_id) ? String(l.order_id[1]) : "", date: oDate.get(oid) || "" });
+          agg.set(key, cur);
+        }
+        agg.forEach(v => v.detail.sort((a, b) => b.date.localeCompare(a.date)));
+        out.giftLines = Array.from(agg.entries())
+          .map(([value, v]) => ({ label: value, qty: v.qty, lines: v.lines, detail: v.detail }))
+          .sort((a, b) => b.qty - a.qty);
+      }
+    }
+  return out as { meta: OrderMeta; mea?: any[]; implant?: any[]; offerLabels?: Map<number, string>; ranking?: any[]; giftLines?: any[] };
+}
+
 function ClientHistory({ session, client }: { session: odoo.OdooSession; client: any }) {
   const [orders, setOrders] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -3616,7 +3716,7 @@ function ClientHistory({ session, client }: { session: odoo.OdooSession; client:
     let cancelled = false;
     (async () => {
       try {
-        const rows = await odoo.searchRead(session, "res.partner", [["id", "=", client.id]], GIFT_FIELDS, 1);
+        const rows = await readGiftQuotas(session, client.id);
         if (cancelled) return;
         const v = (rows && rows[0]) || {};
         const flat: Record<string, number> = {};
@@ -3643,89 +3743,12 @@ function ClientHistory({ session, client }: { session: odoo.OdooSession; client:
     (async () => {
       setAnalyLoading(true);
       try {
-        const start = `${year}-01-01 00:00:00`;
-        const end = `${year}-12-31 23:59:59`;
-        // TOUTES les fiches du client (société, adresses, doublons du même code) :
-        // une MEA passée sur l'adresse de livraison n'apparaissait pas.
-        const [m, family] = await Promise.all([
-          orderMeta(session).catch(() => ({ implantValues: [], typeOptions: [] } as OrderMeta)),
-          resolveClientFamily(session, client).catch(() => [client.id]),
-        ]);
+        const r = await loadClientAnalytics(session, client, mode, year, rkRange);
         if (cancelled) return;
-        setMeta(m);
-        const extra = [m.offersField, m.typeField].filter((f): f is string => !!f);
-        const orderFields = ["id", "name", "date_order", "amount_total", "state", "sale_order_template_id", ...extra];
-        const inYear = [["partner_id", "child_of", family], ["date_order", ">=", start], ["date_order", "<=", end]];
-        const yearOrders = await odoo.searchRead(session, "sale.order",
-          [...inYear, ["state", "in", ["sale", "done"]]], orderFields, 300, "date_order desc");
-        if (cancelled) return;
-
-        // MEA = commande portant des « Offres commandées » (ou un modèle de
-        // devis), hors devis d'implantation, affichés à part.
-        if (mode === "mea") {
-          const mea = yearOrders.filter((o: any) => isMea(o, m) && !isImplantation(o, m));
-          // Implantations : devis non confirmés compris (c'est souvent leur état).
-          const allYear = await odoo.searchRead(session, "sale.order",
-            [...inYear, ["state", "!=", "cancel"]], orderFields, 300, "date_order desc");
-          if (cancelled) return;
-          setImplantOrders(allYear.filter((o: any) => isImplantation(o, m)));
-          setOfferLabels(await offerNames(session, mea, m));
-          setMeaOrders(mea);
-        }
-
-        // Palmarès : quantités vendues sur la période choisie, comparées à la
-        // même période N-1 (articles achetés en N-1 seulement compris : ce sont
-        // les plus grosses baisses).
-        if (mode === "ranking") {
-          const shift = (d: string) => `${Number(d.slice(0, 4)) - 1}${d.slice(4)}`;
-          // Quantités LIVRÉES : mouvements de stock terminés vers le client,
-          // moins les retours, sans les gratuités (comme « Préparer le RDV »).
-          const period = (from: string, to: string) => deliveredMoves(session, [["picking_id.partner_id", "child_of", family]], from, to);
-          const [cur, prev] = await Promise.all([period(rkRange.from, rkRange.to), period(shift(rkRange.from), shift(rkRange.to))]);
-          if (cancelled) return;
-          const agg = new Map<number, { name: string; qty: number; times: number; total: number; qtyN1: number; totalN1: number; orders: Set<number> }>();
-          const add = (l: DeliveredRow, n1: boolean) => {
-            if (l.archived) return;   // produit archivé : sans intérêt dans les stats
-            const c = agg.get(l.pid) || { name: l.label, qty: 0, times: 0, total: 0, qtyN1: 0, totalN1: 0, orders: new Set<number>() };
-            if (n1) { c.qtyN1 += l.qty; c.totalN1 += l.amount; }
-            else { c.qty += l.qty; c.total += l.amount; if (l.picking && l.qty > 0) c.orders.add(l.picking); c.times = c.orders.size; }
-            agg.set(l.pid, c);
-          };
-          cur.forEach(l => add(l, false)); prev.forEach(l => add(l, true));
-          setRanking(Array.from(agg.values()));
-        }
-
-        // Gratuités consommées sur l'année : lignes portant un type_gratuit.
-        // Les quotas Odoo n'ont pas d'historique, c'est la seule façon d'avoir
-        // les années précédentes.
-        if (mode === "gifts") {
-          if (!yearOrders.length) { setGiftYearLines([]); }
-          else {
-            const ids = yearOrders.map((o: any) => o.id);
-            const lines = await odoo.searchRead(session, "sale.order.line",
-              [["order_id", "in", ids], ["type_gratuit", "!=", false], ["display_type", "=", false]],
-              ["product_uom_qty", "type_gratuit", "product_id", "order_id"], 2000);
-            if (cancelled) return;
-            const oDate = new Map<number, string>(yearOrders.map((o: any) => [o.id, String(o.date_order || "")]));
-            const agg = new Map<string, { qty: number; lines: number; detail: { product: string; qty: number; order: string; date: string }[] }>();
-            for (const l of lines) {
-              const key = String(l.type_gratuit || "");
-              if (!key) continue;
-              const cur = agg.get(key) || { qty: 0, lines: 0, detail: [] };
-              cur.qty += l.product_uom_qty || 0; cur.lines += 1;
-              const oid = Array.isArray(l.order_id) ? l.order_id[0] : 0;
-              cur.detail.push({ product: Array.isArray(l.product_id) ? String(l.product_id[1]) : "", qty: l.product_uom_qty || 0,
-                order: Array.isArray(l.order_id) ? String(l.order_id[1]) : "", date: oDate.get(oid) || "" });
-              agg.set(key, cur);
-            }
-            agg.forEach(v => v.detail.sort((a, b) => b.date.localeCompare(a.date)));
-            setGiftYearLines(
-              Array.from(agg.entries())
-                .map(([value, v]) => ({ label: value, qty: v.qty, lines: v.lines, detail: v.detail }))
-                .sort((a, b) => b.qty - a.qty)
-            );
-          }
-        }
+        setMeta(r.meta);
+        if (r.mea) { setImplantOrders(r.implant || []); setOfferLabels(r.offerLabels || new Map()); setMeaOrders(r.mea); }
+        if (r.ranking) setRanking(r.ranking);
+        if (r.giftLines) setGiftYearLines(r.giftLines);
       } catch {
         setRanking([]); setMeaOrders([]); setImplantOrders([]); setGiftYearLines([]);
       }
@@ -3741,9 +3764,7 @@ function ClientHistory({ session, client }: { session: odoo.OdooSession; client:
       setLoading(true);
       setError("");
       try {
-        const rows = await odoo.searchRead(session, "sale.order",
-          [["partner_id", "=", client.id]],
-          ["id", "name", "date_order", "amount_total", "state"], 60, "date_order desc");
+        const rows = await readClientOrders(session, client.id);
         setOrders(rows);
         sync.cacheClientData(client.id, { history: rows }).catch(() => {});
       } catch (e: any) {

@@ -36,6 +36,60 @@ interface Move {
 }
 interface Link { refund: Move; amount: number | null }   // null : montant lettré inconnu
 
+// Factures et avoirs d'un client pour une année : même fonction pour l'écran
+// et pour le préchargement hors ligne (lib/offlinePreload).
+export async function loadInvoices(session: odoo.OdooSession, client: any, year: number) {
+  const family = await resolveClientFamily(session, client).catch(() => [client.id]);
+  const rows: Move[] = await odoo.searchRead(session, "account.move",
+    [["partner_id", "child_of", family], ["move_type", "in", ["out_invoice", "out_refund"]], ["state", "=", "posted"],
+     ["invoice_date", ">=", `${year}-01-01`], ["invoice_date", "<=", `${year}-12-31`]],
+    ["id", "name", "move_type", "invoice_date", "invoice_date_due", "amount_total", "amount_residual", "payment_state", "reversed_entry_id", "invoice_origin", "ref"],
+    0, "invoice_date desc, id desc");
+  const refunds = rows.filter(m => m.move_type === "out_refund");
+  const map = new Map<number, Link[]>();
+  const add = (invId: number, l: Link) => {
+    const arr = map.get(invId) || [];
+    const ex = arr.find(x => x.refund.id === l.refund.id);
+    if (ex) { if (l.amount != null) ex.amount = (ex.amount || 0) + l.amount; }
+    else arr.push(l);
+    map.set(invId, arr);
+  };
+  // Avoirs lettrés sur une facture (rapprochement du compte client), y compris
+  // un avoir d'une autre année appliqué sur une facture de l'année (et inversement).
+  const byId = new Map<number, Move>(rows.map(m => [m.id, m]));
+  try {
+    const rLines = await odoo.searchRead(session, "account.move.line",
+      [["move_id", "in", rows.map(r => r.id)], ["account_id.account_type", "=", "asset_receivable"]],
+      ["move_id", "matched_debit_ids", "matched_credit_ids"], 0);
+    const partialIds = Array.from(new Set(rLines.flatMap((l: any) => [...(l.matched_debit_ids || []), ...(l.matched_credit_ids || [])])));
+    if (partialIds.length) {
+      const partials = await odoo.searchRead(session, "account.partial.reconcile",
+        [["id", "in", partialIds]], ["debit_move_id", "credit_move_id", "amount"], 0);
+      const lineIds = Array.from(new Set(partials.flatMap((p: any) => [p.debit_move_id?.[0], p.credit_move_id?.[0]]).filter(Boolean)));
+      const lines = await odoo.searchRead(session, "account.move.line", [["id", "in", lineIds]], ["move_id"], 0);
+      const moveOf = new Map<number, number>(lines.map((l: any) => [l.id, l.move_id?.[0]]));
+      const missing = Array.from(new Set(Array.from(moveOf.values()))).filter(id => id && !byId.has(id));
+      if (missing.length) {
+        const extra: Move[] = await odoo.searchRead(session, "account.move",
+          [["id", "in", missing], ["move_type", "in", ["out_invoice", "out_refund"]]],
+          ["id", "name", "move_type", "invoice_date", "invoice_date_due", "amount_total", "amount_residual", "payment_state", "reversed_entry_id", "invoice_origin", "ref"], 0);
+        extra.forEach(m => byId.set(m.id, m));
+      }
+      for (const p of partials) {
+        const inv = byId.get(moveOf.get(p.debit_move_id?.[0]) || 0);
+        const ref = byId.get(moveOf.get(p.credit_move_id?.[0]) || 0);
+        if (inv?.move_type === "out_invoice" && ref?.move_type === "out_refund") add(inv.id, { refund: ref, amount: Number(p.amount) || 0 });
+      }
+    }
+  } catch (e) { if (odoo.isNetworkError(e)) throw e; /* droits compta insuffisants : lien « avoir de » seulement */ }
+  // Avoir créé depuis la facture (même s'il n'est pas lettré).
+  for (const r of refunds) {
+    const inv = r.reversed_entry_id ? r.reversed_entry_id[0] : 0;
+    if (inv && !(map.get(inv) || []).some(l => l.refund.id === r.id)) add(inv, { refund: r, amount: null });
+  }
+  return { rows, map, byId };
+}
+
 export default function InvoiceHistory({ session, client, year }: { session: odoo.OdooSession; client: any; year: number }) {
   const [moves, setMoves] = useState<Move[] | null>(null);
   const [links, setLinks] = useState<Map<number, Link[]>>(new Map());   // facture → avoirs
@@ -50,55 +104,7 @@ export default function InvoiceHistory({ session, client, year }: { session: odo
     setMoves(null); setError(""); setLinks(new Map()); setByIdAll(new Map());
     (async () => {
       try {
-        const family = await resolveClientFamily(session, client).catch(() => [client.id]);
-        const rows: Move[] = await odoo.searchRead(session, "account.move",
-          [["partner_id", "child_of", family], ["move_type", "in", ["out_invoice", "out_refund"]], ["state", "=", "posted"],
-           ["invoice_date", ">=", `${year}-01-01`], ["invoice_date", "<=", `${year}-12-31`]],
-          ["id", "name", "move_type", "invoice_date", "invoice_date_due", "amount_total", "amount_residual", "payment_state", "reversed_entry_id", "invoice_origin", "ref"],
-          0, "invoice_date desc, id desc");
-        if (cancelled) return;
-        const refunds = rows.filter(m => m.move_type === "out_refund");
-        const map = new Map<number, Link[]>();
-        const add = (invId: number, l: Link) => {
-          const arr = map.get(invId) || [];
-          const ex = arr.find(x => x.refund.id === l.refund.id);
-          if (ex) { if (l.amount != null) ex.amount = (ex.amount || 0) + l.amount; }
-          else arr.push(l);
-          map.set(invId, arr);
-        };
-        // Avoirs lettrés sur une facture (rapprochement du compte client), y compris
-        // un avoir d'une autre année appliqué sur une facture de l'année (et inversement).
-        const byId = new Map<number, Move>(rows.map(m => [m.id, m]));
-        try {
-          const rLines = await odoo.searchRead(session, "account.move.line",
-            [["move_id", "in", rows.map(r => r.id)], ["account_id.account_type", "=", "asset_receivable"]],
-            ["move_id", "matched_debit_ids", "matched_credit_ids"], 0);
-          const partialIds = Array.from(new Set(rLines.flatMap((l: any) => [...(l.matched_debit_ids || []), ...(l.matched_credit_ids || [])])));
-          if (partialIds.length) {
-            const partials = await odoo.searchRead(session, "account.partial.reconcile",
-              [["id", "in", partialIds]], ["debit_move_id", "credit_move_id", "amount"], 0);
-            const lineIds = Array.from(new Set(partials.flatMap((p: any) => [p.debit_move_id?.[0], p.credit_move_id?.[0]]).filter(Boolean)));
-            const lines = await odoo.searchRead(session, "account.move.line", [["id", "in", lineIds]], ["move_id"], 0);
-            const moveOf = new Map<number, number>(lines.map((l: any) => [l.id, l.move_id?.[0]]));
-            const missing = Array.from(new Set(Array.from(moveOf.values()))).filter(id => id && !byId.has(id));
-            if (missing.length) {
-              const extra: Move[] = await odoo.searchRead(session, "account.move",
-                [["id", "in", missing], ["move_type", "in", ["out_invoice", "out_refund"]]],
-                ["id", "name", "move_type", "invoice_date", "invoice_date_due", "amount_total", "amount_residual", "payment_state", "reversed_entry_id", "invoice_origin", "ref"], 0);
-              extra.forEach(m => byId.set(m.id, m));
-            }
-            for (const p of partials) {
-              const inv = byId.get(moveOf.get(p.debit_move_id?.[0]) || 0);
-              const ref = byId.get(moveOf.get(p.credit_move_id?.[0]) || 0);
-              if (inv?.move_type === "out_invoice" && ref?.move_type === "out_refund") add(inv.id, { refund: ref, amount: Number(p.amount) || 0 });
-            }
-          }
-        } catch (e) { if (odoo.isNetworkError(e)) throw e; /* droits compta insuffisants : lien « avoir de » seulement */ }
-        // Avoir créé depuis la facture (même s'il n'est pas lettré).
-        for (const r of refunds) {
-          const inv = r.reversed_entry_id ? r.reversed_entry_id[0] : 0;
-          if (inv && !(map.get(inv) || []).some(l => l.refund.id === r.id)) add(inv, { refund: r, amount: null });
-        }
+        const { rows, map, byId } = await loadInvoices(session, client, year);
         if (cancelled) return;
         setLinks(map); setByIdAll(byId); setMoves(rows);
       } catch (e: any) {

@@ -12,7 +12,10 @@ import { getMineOnly } from "@/lib/clients";
 const toOdoo = (d: Date) => d.toISOString().slice(0, 19).replace("T", " ");
 const UPCOMING_DAYS = 14;   // préparation de RDV / historique des clients vus dans les 14 jours
 
-export async function preloadOffline(session: odoo.OdooSession, onProgress?: (p: SyncProgress) => void): Promise<{ errors: string[] }> {
+// full : « Télécharger » à la main → fiche + historique de TOUS mes clients
+// (année en cours). Sinon (rafraîchissement auto) : clients des prochains RDV.
+const MAX_CLIENTS = 300;
+export async function preloadOffline(session: odoo.OdooSession, onProgress?: (p: SyncProgress) => void, opts: { full?: boolean } = {}): Promise<{ errors: string[] }> {
   const errors: string[] = [];
   const steps: [string, () => Promise<any>][] = [];
   const add = (label: string, fn: () => Promise<any>) => steps.push([label, fn]);
@@ -63,11 +66,29 @@ export async function preloadOffline(session: odoo.OdooSession, onProgress?: (p:
     const ids = Array.from(new Set(evs.map(e => Number(e.res_id)).filter(Boolean))).slice(0, 40);
     if (!ids.length) return;
     const clients: any[] = await odoo.searchRead(session, "res.partner", [["id", "in", ids]], CLIENT_FIELDS, 0);
-    const { loadRdvPrep } = await import("@/lib/rdvPrep");
+    const [{ loadRdvPrep }, { warmClient }] = await Promise.all([import("@/lib/rdvPrep"), import("@/components/OrderScreen")]);
     for (const c of clients) {
       await loadRdvPrep(session, c).catch(() => {});
-      await odoo.searchRead(session, "sale.order", [["partner_id", "=", c.id]], ["id", "name", "date_order", "amount_total", "state"], 60, "date_order desc").catch(() => {});
+      await warmClient(session, c).catch(() => {});
     }
+  });
+  // Fiche + historique (commandes, factures, palmarès, MEA, gratuités) de tous
+  // mes clients, par ordre de CA N-1 — 3 clients à la fois.
+  if (opts.full) add("Historique de mes clients", async () => {
+    const clients: any[] = await odoo.searchRead(session, "res.partner",
+      [["user_id", "=", session.uid], ["customer_rank", ">", 0], ["parent_id", "=", false], ["active", "=", true]],
+      CLIENT_FIELDS, MAX_CLIENTS, "x_ca_n_1 desc");
+    const { warmClient } = await import("@/components/OrderScreen");
+    let done = 0, i = 0;
+    const worker = async () => {
+      while (i < clients.length) {
+        const c = clients[i++];
+        await warmClient(session, c).catch(e => { if (odoo.isNetworkError(e)) throw e; });
+        done++;
+        onProgress?.({ step: `Historique des clients (${done}/${clients.length})`, done, total: clients.length });
+      }
+    };
+    await Promise.all([worker(), worker(), worker()]);
   });
 
   for (let i = 0; i < steps.length; i++) {
