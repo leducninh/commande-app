@@ -21,15 +21,16 @@ export const STORES = {
   favorites: "favorites",
   syncQueue: "syncQueue",
   meta: "meta",
+  rpc: "rpc",            // cache de toutes les lectures Odoo (lib/rpcCache)
 } as const;
 
 // Bump de version pour créer/réparer les stores. Incrémenter à chaque nouveau store.
-const DB_VERSION_WITH_IMAGES = 4;
+const DB_VERSION_WITH_IMAGES = 5;   // 5 : store « rpc » (cache des lectures)
 
 // Liste des stores attendus, pour détecter/réparer une base incomplète.
 const EXPECTED_STORES = [
   STORES.products, STORES.clients, STORES.pricelist, STORES.images,
-  STORES.mea, STORES.favorites, STORES.meta, STORES.syncQueue,
+  STORES.mea, STORES.favorites, STORES.meta, STORES.syncQueue, STORES.rpc,
 ];
 
 let _dbPromise: Promise<IDBDatabase> | null = null;
@@ -54,6 +55,7 @@ function openDB(): Promise<IDBDatabase> {
       // Données par client : clé = "fav-<id>", "ca-<id>", "hist-<id>".
       if (!db.objectStoreNames.contains(STORES.favorites)) db.createObjectStore(STORES.favorites, { keyPath: "key" });
       if (!db.objectStoreNames.contains(STORES.meta)) db.createObjectStore(STORES.meta, { keyPath: "key" });
+      if (!db.objectStoreNames.contains(STORES.rpc)) db.createObjectStore(STORES.rpc, { keyPath: "key" });
       if (!db.objectStoreNames.contains(STORES.syncQueue)) {
         const q = db.createObjectStore(STORES.syncQueue, { keyPath: "id", autoIncrement: true });
         q.createIndex("status", "status", { unique: false });
@@ -128,7 +130,7 @@ export async function kvGetUpdatedAt(store: string, key: string): Promise<number
 export type QueuedOrderStatus = "pending" | "syncing" | "synced" | "error";
 
 // Type d'élément en file : commande, note client, ou RDV.
-export type QueuedKind = "order" | "note" | "appointment" | "perime";
+export type QueuedKind = "order" | "note" | "appointment" | "perime" | "task";
 
 // Une action Odoo à rejouer : create, write (modif), appel de méthode, ou ajout
 // en tête d'un champ HTML (relu au rejeu : ne pas écraser ce qui a changé entre-temps).
@@ -170,6 +172,9 @@ export interface QueuedOrder {
   // comporte des dépendances entre étapes, impossible à exprimer en QueuedAction.
   // On stocke la saisie brute et on rejoue via perimes.submitReprise().
   perime?: any;
+  // Action hors ligne générique (lib/offlineTasks) : rejouée par la même
+  // fonction qu'en ligne — nom de la tâche + ses arguments.
+  task?: { name: string; args: any[] };
 }
 
 export async function enqueueOrder(order: Omit<QueuedOrder, "id" | "status" | "attempts" | "createdAt">): Promise<number> {
@@ -186,6 +191,15 @@ export async function enqueueAction(item: {
   const db = await openDB();
   const localRef = `LOCAL-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const rec: QueuedOrder = { localRef, ...item, status: "pending", attempts: 0, createdAt: Date.now() };
+  const id = await reqToPromise(tx(db, STORES.syncQueue, "readwrite").add(rec));
+  return id as number;
+}
+
+// Enfile une tâche hors ligne (lib/offlineTasks).
+export async function enqueueTask(label: string, task: { name: string; args: any[] }): Promise<number> {
+  const db = await openDB();
+  const localRef = `LOCAL-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const rec: QueuedOrder = { localRef, kind: "task", label, task, status: "pending", attempts: 0, createdAt: Date.now() };
   const id = await reqToPromise(tx(db, STORES.syncQueue, "readwrite").add(rec));
   return id as number;
 }

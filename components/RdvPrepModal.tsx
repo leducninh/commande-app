@@ -6,6 +6,7 @@ import LogoutButton from "@/components/LogoutButton";
 import HomeButton from "@/components/HomeButton";
 import { useEffect, useMemo, useState } from "react";
 import * as odoo from "@/lib/odoo";
+import { runOrQueue } from "@/lib/offlineTasks";
 import { loadRdvPrep, meaMin, type RdvPrep, type PrepCampaign } from "@/lib/rdvPrep";
 import { savePlan, saveLocalPlan, saveLocalPlanTemplate, planKey, type Plan } from "@/lib/meaTracking";
 import { buildBdc, downloadBlob, loadBdcImages } from "@/lib/bdcExcel";
@@ -81,7 +82,7 @@ export default function RdvPrepModal({ session, client, onClose: onCloseProp, on
     let alive = true;
     loadRdvPrep(session, client)
       .then(d => { if (!alive) return; setData(d); setOpen(null); })   // aucune MEA dépliée à l'ouverture
-      .catch(e => { if (alive) setError(odoo.isNetworkError(e) ? "Préparation indisponible hors ligne." : `Lecture impossible : ${e?.message || e}`); });
+      .catch(e => { if (alive) setError(odoo.isNetworkError(e) ? "Préparation : pas encore téléchargé pour le hors-ligne (pastille réseau › Télécharger)." : `Lecture impossible : ${e?.message || e}`); });
     return () => { alive = false; };
   }, [session, client]);
 
@@ -139,7 +140,11 @@ export default function RdvPrepModal({ session, client, onClose: onCloseProp, on
     const next: Plan = { ...cur, ...patch };
     if (next.offerId === cur.offerId && next.note === cur.note && !!next.ineligible === !!cur.ineligible && (next.templateId || null) === (cur.templateId || null)) return;
     try {
-      if (data.tracking) next.id = await savePlan(session, data.tracking, pc.campaign.key, client.id, next);
+      if (data.tracking) {
+        const r = await runOrQueue<number>(session, "mea.savePlan", `Suivi MEA — ${pc.campaign.key}`, [data.tracking, pc.campaign.key, client.id, next]);
+        if (r.result) next.id = r.result;
+        if (r.queued) onToast("Hors ligne : enregistré, envoi à Odoo au retour du réseau", "info");
+      }
       else saveLocalPlan(planKey(pc.campaign.key, client.id), next);
       if (patch.templateId !== undefined) saveLocalPlanTemplate(planKey(pc.campaign.key, client.id), next.templateId);
       setData(d => d && { ...d, campaigns: d.campaigns.map(x => x.campaign.key === pc.campaign.key ? { ...x, plan: next } : x) });

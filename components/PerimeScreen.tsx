@@ -1,6 +1,7 @@
 "use client";
 import { useState, useEffect } from "react";
 import * as odoo from "@/lib/odoo";
+import { runOrQueue } from "@/lib/offlineTasks";
 import * as sync from "@/lib/sync";
 import * as perimes from "@/lib/perimes";
 import { loadJoinableOrders, linkJoinedOrders, type JoinableOrder } from "@/lib/joinOrders";
@@ -366,10 +367,10 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
     if (!completing || !exchanges.length) return;
     setSubmitting(true);
     try {
-      await perimes.completeExchange(session, completing.id, exchanges, perimeType);
+      const r = await runOrQueue(session, "perime.completeExchange", `Échange périmés — ${completing.name}`, [completing.id, exchanges, perimeType]);
       setLastResult({ orderName: completing.name, pickingName: null, stockError: "", kind: "completed" });
-      onToast(`Échange ajouté au BC ${completing.name}`, "success");
-      await joinTo(completing.id);
+      onToast(r.queued ? `Hors ligne : échange du BC ${completing.name} enregistré, envoi au retour du réseau` : `Échange ajouté au BC ${completing.name}`, r.queued ? "info" : "success");
+      if (!r.queued) await joinTo(completing.id);
       setExchanges([]); setCompleting(null); setMode("return");
       loadPending(); loadRecent();
     } catch (e: any) {

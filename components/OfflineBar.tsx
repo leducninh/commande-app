@@ -17,6 +17,8 @@ import { useNetwork } from "@/lib/network";
 import * as sync from "@/lib/sync";
 import { getQueuedOrders, deleteQueuedOrder, QueuedOrder } from "@/lib/localdb";
 import { SHOW_PRODUCT_IMAGES } from "@/lib/features";
+import { oldestServed, resetServed } from "@/lib/rpcCache";
+import { preloadOffline } from "@/lib/offlinePreload";
 
 function fmtDate(ts?: number): string {
   if (!ts) return "jamais";
@@ -54,6 +56,15 @@ export default function OfflineBar({
   const [syncing, setSyncing] = useState(false);
   const [preloadError, setPreloadError] = useState<string>("");
   const [showPanel, setShowPanel] = useState(false);
+  // Hors ligne : date des données affichées (la plus ancienne copie locale
+  // servie depuis la coupure, cf. lib/rpcCache). Remise à zéro au retour réseau.
+  const [cachedAt, setCachedAt] = useState<number | null>(oldestServed());
+  useEffect(() => {
+    const on = (e: Event) => setCachedAt((e as CustomEvent).detail ?? oldestServed());
+    window.addEventListener("odoo:cache-served", on);
+    return () => window.removeEventListener("odoo:cache-served", on);
+  }, []);
+  useEffect(() => { if (usable && !odooDown) { resetServed(); setCachedAt(null); } }, [usable, odooDown]);
 
   // File non-envoyée = pending + error + syncing (envoi interrompu, sera rejoué).
   const pending = queue.filter(o => o.status !== "synced").length;
@@ -88,6 +99,20 @@ export default function OfflineBar({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [usable, odooDown]);
 
+  // Pages hors ligne rafraîchies en arrière-plan (au plus toutes les 12 h, en
+  // ligne) : sans geste du commercial, chaque page a des données récentes.
+  useEffect(() => {
+    if (!usable || odooDown) return;
+    const KEY = "flow_pages_preload_at";
+    let last = 0; try { last = Number(localStorage.getItem(KEY)) || 0; } catch {}
+    if (Date.now() - last < 12 * 3600 * 1000) return;
+    const t = setTimeout(() => {
+      try { localStorage.setItem(KEY, String(Date.now())); } catch {}
+      preloadOffline(session).catch(() => {});
+    }, 20000);
+    return () => clearTimeout(t);
+  }, [usable, odooDown]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const doPreload = async () => {
     if (!usable) { onToast?.(online ? "Session Odoo expirée — reconnecte-toi d'abord" : "Connexion requise pour préparer le hors-ligne", "error"); return; }
     setPreloadError("");
@@ -95,6 +120,11 @@ export default function OfflineBar({
     setProgress({ step: "Démarrage", done: 0, total: 5 });
     try {
       const res = await sync.preloadCatalog(session, setProgress);
+      // Puis les données de TOUTES les pages (tableau de bord, MEA, agenda,
+      // préparation des prochains RDV…) : copiées dans le cache des lectures.
+      const pages = await preloadOffline(session, setProgress);
+      try { localStorage.setItem("flow_pages_preload_at", String(Date.now())); } catch {}
+      if (pages.errors.length) onToast?.(`Hors-ligne : ${pages.errors.length} écran(s) non préchargé(s) — ${pages.errors[0]}`, "error");
       // Rend visible un éventuel échec du chargement MEA (au lieu de l'ignorer).
       if (res.meaError) onToast?.("MEA non chargées : " + res.meaError, "error");
       if (SHOW_PRODUCT_IMAGES) {
@@ -148,7 +178,7 @@ export default function OfflineBar({
   const pill = preloading
     ? { bg: "#f0fdfa", border: "#99f6e4", color: "#0f766e", dot: "#0d9488", label: progress && progress.total > 10 ? `Images ${pct}%` : (progress?.step || "Préparation…") }
     : !online || sessionExpired
-      ? { bg: "#fef2f2", border: "#fecaca", color: "#991b1b", dot: "#dc2626", label: "Hors ligne" }
+      ? { bg: "#fef2f2", border: "#fecaca", color: "#991b1b", dot: "#dc2626", label: cachedAt ? `Hors ligne · données du ${fmtDate(cachedAt)}` : "Hors ligne" }
       : odooDown
         ? { bg: "#fff7ed", border: "#fed7aa", color: "#9a3412", dot: "#ea580c", label: "Odoo injoignable" }
       : syncing
@@ -198,6 +228,11 @@ export default function OfflineBar({
               <span style={{ width: 9, height: 9, borderRadius: "50%", background: pill.dot, flexShrink: 0 }} />
               <div style={{ fontSize: 14, fontWeight: 800, color: "#0f172a", flex: 1 }}>
                 {checking ? "Vérification…" : !online || sessionExpired ? "Hors ligne" : odooDown ? "Odoo injoignable" : "En ligne"}
+                {(!online || sessionExpired || odooDown) && (
+                  <div style={{ fontSize: 11.5, fontWeight: 600, color: "#64748b", marginTop: 2 }}>
+                    Toutes les pages restent utilisables avec les données téléchargées{cachedAt ? ` (affichées : ${fmtDate(cachedAt)})` : ""}. Ce que tu enregistres part au retour du réseau. Seul « Charger la commande » demande une connexion.
+                  </div>
+                )}
                 {online && sessionExpired && (
                   <div style={{ fontSize: 11.5, fontWeight: 600, color: "#991b1b", marginTop: 2 }}>
                     Internet fonctionne, mais ta session Odoo a expiré : rien ne part vers Odoo. Déconnecte-toi puis reconnecte-toi. Les commandes en file partiront ensuite.

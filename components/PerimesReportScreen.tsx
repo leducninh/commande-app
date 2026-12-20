@@ -20,10 +20,10 @@ const fmt = (n: number) => new Intl.NumberFormat("fr-FR", { style: "currency", c
 const day = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const frDay = (s: string) => s ? s.split("-").reverse().join("/") : "";
 
-type Period = "month" | "quarter" | "year" | "all";
+export type Period = "month" | "quarter" | "year" | "all";
 const PERIODS: [Period, string][] = [["month", "Ce mois"], ["quarter", "3 mois"], ["year", "Cette année"], ["all", "Tout"]];
 
-function periodRange(p: Period): { from?: string; to?: string } {
+export function periodRange(p: Period): { from?: string; to?: string } {
   const now = new Date();
   if (p === "month") return { from: day(new Date(now.getFullYear(), now.getMonth(), 1)), to: day(now) };
   if (p === "quarter") return { from: day(new Date(now.getFullYear(), now.getMonth() - 2, 1)), to: day(now) };
@@ -51,7 +51,7 @@ export default function PerimesReportScreen({ session, onToast }: {
       setReport(await loadPerimesReport(
         (m, d, f, l = 0, o = "") => odoo.searchRead(session, m, d, f, l, o), periodRange(p)));
     } catch (e: any) {
-      setError(odoo.isNetworkError(e) ? "Hors ligne — le rapport est lu en direct dans Odoo." : (e?.message || "Lecture impossible"));
+      setError(odoo.isNetworkError(e) ? "Rapport : pas encore téléchargé pour le hors-ligne (pastille réseau › Télécharger)." : (e?.message || "Lecture impossible"));
     }
     setLoading(false);
   };

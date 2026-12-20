@@ -73,7 +73,7 @@ export default function Dashboard({ session, onClose, onOpenClient, onToast }: {
 
   useEffect(() => {
     loadSalesStats(session).then(setSt)
-      .catch(e => setError(odoo.isNetworkError(e) ? "Tableau de bord indisponible hors ligne." : (e?.message || "Lecture impossible")));
+      .catch(e => setError(odoo.isNetworkError(e) ? "Pas encore téléchargé pour le hors-ligne (pastille réseau › Télécharger)." : (e?.message || "Lecture impossible")));
     loadMeaData(session, getMineOnly()).then(setMea).catch(() => {});
   }, [session]);
 

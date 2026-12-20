@@ -49,7 +49,7 @@ export default function DocumentsScreen({ session, onClose }: { session: odoo.Od
       markDocumentsSeen(last);
     } catch (e: any) {
       setError(e instanceof DocumentsUnavailable ? "Les documents ne sont pas encore disponibles (module Odoo « Documents Flow » à installer)."
-        : odoo.isNetworkError(e) ? "Hors ligne : documents indisponibles." : `Documents indisponibles : ${String(e?.message || e).slice(0, 200)}`);
+        : odoo.isNetworkError(e) ? "Documents : pas encore téléchargé pour le hors-ligne (pastille réseau › Télécharger)." : `Documents indisponibles : ${String(e?.message || e).slice(0, 200)}`);
     }
   }, [session]);
   useEffect(() => { void reload(); }, [reload]);

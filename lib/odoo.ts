@@ -5,6 +5,7 @@
 import { apiUrl } from "@/lib/apiBase";
 import { syncOutlook, scheduleOutlookSync } from "@/lib/outlookSync";
 import { IS_ODOO } from "@/lib/appTarget";
+import { cacheKeys, remember, recall, markServedFromCache, rememberRecords, recallRecords } from "@/lib/rpcCache";
 
 export interface OdooConfig { url: string; db: string; }
 export interface OdooSession { uid: number; name: string; login: string; sessionId: string; config: OdooConfig; }
@@ -116,9 +117,24 @@ function persistRefreshedSession(session: OdooSession, newSessionId?: string | n
 }
 
 async function call(session: OdooSession, endpoint: string, params: any) {
-  const { result, sessionId: refreshed } = await rpc(session.config, endpoint, params, session.sessionId);
-  persistRefreshedSession(session, refreshed);
-  return result;
+  // Lectures : copie locale à chaque succès, et dernière réponse connue sans
+  // réseau (lib/rpcCache) — toutes les pages restent consultables hors ligne.
+  const keys = typeof window !== "undefined" ? cacheKeys(session.config?.db || "", session.uid, endpoint, params) : null;
+  try {
+    const { result, sessionId: refreshed } = await rpc(session.config, endpoint, params, session.sessionId);
+    persistRefreshedSession(session, refreshed);
+    if (keys) { remember(keys, result); rememberRecords(session.config?.db || "", session.uid, params, result); }
+    return result;
+  } catch (e) {
+    if (keys && isNetworkError(e)) {
+      // RDV : filtre local sur tous les RDV connus (toute période déjà vue).
+      const recs = await recallRecords(session.config?.db || "", session.uid, params);
+      if (recs) { markServedFromCache(recs.at); return recs.result; }
+      const hit = await recall(keys);
+      if (hit) { markServedFromCache(hit.at); return hit.result; }
+    }
+    throw e;
+  }
 }
 
 // Contexte imposant la langue française pour toutes les lectures : les champs

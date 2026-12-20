@@ -31,7 +31,7 @@ export default function TopFlop({ session, onOpenClient }: {
         const st = await loadSalesStats(session);
         if (!cancelled) setRows(st.clients.filter(r => r.delta !== 0));
       } catch (e: any) {
-        if (!cancelled) setError(odoo.isNetworkError(e) ? "Indisponible hors ligne." : (e?.message || "Lecture impossible"));
+        if (!cancelled) setError(odoo.isNetworkError(e) ? "Pas encore téléchargé pour le hors-ligne (pastille réseau › Télécharger)." : (e?.message || "Lecture impossible"));
       }
     })();
     return () => { cancelled = true; };

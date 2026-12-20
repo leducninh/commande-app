@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import HomeButton from "@/components/HomeButton";
 import { ListSkeleton, Sk } from "@/components/motion";
 import * as odoo from "@/lib/odoo";
+import { runOrQueue } from "@/lib/offlineTasks";
 import { scopeDomain } from "@/lib/clients";
 import {
   loadRequests, loadTemplates, loadClientStatus, suggestTemplate, loadContacts, createContact, updateContactEmail, createRequest,
@@ -82,7 +83,7 @@ export default function SignatureScreen({ session, client, startNew = false, onC
 
   const reload = useCallback(async () => {
     try { setReqs(await loadRequests(session, client?.id)); setError(""); }
-    catch (e: any) { setError(odoo.isNetworkError(e) ? "Hors ligne : contrats indisponibles." : `Contrats indisponibles : ${errMsg(e)}`); }
+    catch (e: any) { setError(odoo.isNetworkError(e) ? "Contrats : pas encore téléchargé pour le hors-ligne (pastille réseau › Télécharger)." : `Contrats indisponibles : ${errMsg(e)}`); }
   }, [session, client?.id]);
   useEffect(() => { void reload(); }, [reload]);
   // Depuis la fiche client : assistant ouvert d'emblée si le client n'a encore aucun contrat.
@@ -136,12 +137,20 @@ export default function SignatureScreen({ session, client, startNew = false, onC
   };
   const doResend = async (r: SignRequest) => {
     setBusy(r.id);
-    try { await resend(session, r.id); toast(`Relance envoyée à ${r.signer?.email || r.signer?.name || "le signataire"}`); await reload(); }
+    try {
+      const q = await runOrQueue(session, "sign.resend", `Relance signature — ${r.reference}`, [r.id]);
+      toast(q.queued ? "Hors ligne : relance enregistrée, envoi au retour du réseau" : `Relance envoyée à ${r.signer?.email || r.signer?.name || "le signataire"}`);
+      if (!q.queued) await reload();
+    }
     catch (e) { toast(`Relance impossible : ${errMsg(e)}`); } finally { setBusy(null); }
   };
   const doCancel = async (r: SignRequest) => {
     setConfirmCancel(null); setBusy(r.id);
-    try { await cancelRequest(session, r.id); toast("Demande annulée"); await reload(); }
+    try {
+      const q = await runOrQueue(session, "sign.cancel", `Annulation signature — ${r.reference}`, [r.id]);
+      toast(q.queued ? "Hors ligne : annulation enregistrée, envoi au retour du réseau" : "Demande annulée");
+      if (!q.queued) await reload();
+    }
     catch (e) { toast(`Annulation impossible : ${errMsg(e)}`); } finally { setBusy(null); }
   };
 
@@ -348,8 +357,27 @@ function NewContract({ session, client: fixedClient, onClose, onDone }: {
     if (!client || !tpl || !signer) return;
     if (mode === "email" && !emailOk(signer.email)) { setErr("Ce signataire n'a pas d'e-mail valide."); return; }
     setSending(true); setErr("");
+    // Hors ligne : l'envoi par e-mail est mis en file ; la signature sur place
+    // a besoin d'Odoo (page de signature) et demande une connexion.
+    if (mode === "email" && typeof navigator !== "undefined" && !navigator.onLine) {
+      try {
+        await runOrQueue(session, "sign.create", `Contrat — ${client.name} (${signer.name})`, [tpl, signer, client.name]);
+        onDone(`Hors ligne : contrat pour ${signer.email} enregistré, envoyé au retour du réseau`);
+      } catch (e) { setErr(`Envoi impossible : ${errMsg(e)}`); }
+      finally { setSending(false); }
+      return;
+    }
+    if (mode === "onsite" && typeof navigator !== "undefined" && !navigator.onLine) {
+      setErr("Signature sur place : connexion requise (la page de signature est servie par Odoo). Choisis l'envoi par e-mail pour l'envoyer au retour du réseau.");
+      setSending(false); return;
+    }
     const w = mode === "onsite" ? window.open("", "_blank") : null;
     try {
+      if (mode === "email") {
+        const q = await runOrQueue(session, "sign.create", `Contrat — ${client.name} (${signer.name})`, [tpl, signer, client.name]);
+        onDone(q.queued ? `Hors ligne : contrat pour ${signer.email} enregistré, envoyé au retour du réseau` : `Contrat envoyé à ${signer.email}`);
+        return;
+      }
       const id = await createRequest(session, tpl, signer, client.name, mode);
       if (mode === "onsite") {
         try {
@@ -555,15 +583,20 @@ function SignerPicker({ session, clientId, contacts, value, onContacts, onPick, 
     if (!form.name.trim() || !emailOk(form.email)) return;
     setSaving(true);
     try {
-      const id = await createContact(session, clientId, form);
-      const c: SignContact = { id, name: form.name.trim(), email: form.email.trim(), fn: form.fn.trim(), phone: "", isCompany: false, signedBefore: 0 };
+      // Hors ligne : contact provisoire (id négatif), créé dans Odoo avec l'envoi du contrat.
+      let id: number; let pending: any = undefined;
+      try { id = await createContact(session, clientId, form); }
+      catch (e) { if (!odoo.isNetworkError(e)) throw e; id = -Date.now(); pending = { clientId, form: { ...form } }; }
+      const c: SignContact = { ...(pending ? { _new: pending } : {}), id, name: form.name.trim(), email: form.email.trim(), fn: form.fn.trim(), phone: "", isCompany: false, signedBefore: 0 };
       onContacts([c, ...(contacts || [])]); onPick(c); setAdding(false); setForm({ name: "", fn: "", email: "" });
     } catch (e) { onError(`Contact non créé : ${errMsg(e)}`); } finally { setSaving(false); }
   };
   const saveEmail = async (c: SignContact) => {
     if (!emailOk(emailDraft)) return;
     try {
-      await updateContactEmail(session, c.id, emailDraft);
+      const pend = (c as any)._new;
+      if (pend) pend.form.email = emailDraft.trim();
+      else await runOrQueue(session, "sign.updateEmail", `E-mail du signataire — ${c.name}`, [c.id, emailDraft.trim()]);
       const n = { ...c, email: emailDraft.trim() };
       onContacts((contacts || []).map(x => x.id === c.id ? n : x)); onPick(n); setEditEmail(null);
     } catch (e) { onError(`E-mail non enregistré : ${errMsg(e)}`); }

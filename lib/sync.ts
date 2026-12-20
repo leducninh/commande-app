@@ -613,6 +613,11 @@ export async function flushQueue(
           resultIds.push(res.orderId);
           firstModel = firstModel || "sale.order";
         }
+        // Tâche hors ligne (lib/offlineTasks) : même fonction qu'en ligne.
+        if (order.kind === "task" && order.task) {
+          const { runTask } = await import("@/lib/offlineTasks");
+          await runTask(session, order.task.name, order.task.args || []);
+        }
         // Nouveau format générique : liste d'actions Odoo.
         if (order.actions && order.actions.length) {
           for (const a of order.actions) {

@@ -62,14 +62,14 @@ export default function InvoiceDetailModal({ session, moveId, onClose: onClosePr
     setD(null); setError("");
     loadInvoiceDetail(session, moveId)
       .then(x => { if (alive) setD(x); })
-      .catch(e => { if (alive) setError(odoo.isNetworkError(e) ? "Détail indisponible hors ligne" : `Détail indisponible : ${e?.message || e}`); });
+      .catch(e => { if (alive) setError(odoo.isNetworkError(e) ? "Détail : pas encore téléchargé pour le hors-ligne (pastille réseau › Télécharger)" : `Détail indisponible : ${e?.message || e}`); });
     return () => { alive = false; };
   }, [session, moveId]);
 
   const openAtt = async (a: InvAttachment) => {
     setBusyAtt(a.id); setAttError("");
     try { await openAttachment(session, a); }
-    catch (e: any) { setAttError(odoo.isNetworkError(e) ? "Pièce jointe indisponible hors ligne" : `Ouverture impossible : ${e?.message || e}`); }
+    catch (e: any) { setAttError(odoo.isNetworkError(e) ? "Pièce jointe hors ligne : seulement celles déjà ouvertes en ligne" : `Ouverture impossible : ${e?.message || e}`); }
     setBusyAtt(null);
   };
 

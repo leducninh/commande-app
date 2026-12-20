@@ -6,6 +6,15 @@ export interface ChangelogEntry { date: string; items: string[] }
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    date: "2026-12-20",
+    items: [
+      "Hors ligne : toutes les pages restent utilisables sans réseau (tableau de bord, Mes MEA, préparation de RDV, agenda et planning, priorités de visite, CA équipes, historique et détail des commandes / factures, documents, signatures, commandes portail, messages, rapport périmés…) avec les données de leur dernier passage en ligne. La pastille réseau indique « Hors ligne · données du … ».",
+      "Hors ligne : « Télécharger » (pastille réseau) prépare aussi toutes les pages — tableau de bord, MEA, agenda de -12 à +4 mois, documents, signatures, et pour les clients des RDV des 14 prochains jours la préparation de RDV et l'historique. Rafraîchi tout seul en arrière-plan (toutes les 12 h) quand on est en ligne.",
+      "Hors ligne : les enregistrements partent en file et sont envoyés au retour du réseau — offre prévue / note / N/A des MEA (Mes MEA et Préparer le RDV), message sur une commande, validation DC d'une commande portail, modification d'une commande portail, échange de périmés, contrats (envoi par e-mail, relance, annulation, nouveau signataire). S'ajoutent aux commandes, notes, RDV et reprises de périmés, déjà en file.",
+      "Hors ligne : seul « Charger la commande » (bon analysé par Claude) demande une connexion — tuile grisée « Connexion requise ». La signature sur place demande aussi Odoo (envoi par e-mail possible hors ligne).",
+    ],
+  },
+  {
     date: "2026-12-17",
     items: [
       "Mes MEA : écran simplifié — en haut, la MEA (liste déroulante) et sa progression (« Commandée : 45 clients sur 91 »), puis le regroupement, la recherche et les filtres ; la liste montre tous les clients, rangés par état. Les réglages rares sont rangés : bouton « Filtres » (directs / indirects, tri) et menu ⋯ (tous les clients, MEA terminées, BDC Excel).",

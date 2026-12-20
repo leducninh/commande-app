@@ -4,7 +4,8 @@
 // le panier (quantités, retraits, ajouts) puis réécrite et validée DC.
 import { useCallback, useEffect, useState } from "react";
 import * as odoo from "@/lib/odoo";
-import { loadPortalOrders, validatePortalOrder, type PortalOrder } from "@/lib/portalOrders";
+import { loadPortalOrders, type PortalOrder } from "@/lib/portalOrders";
+import { runOrQueue } from "@/lib/offlineTasks";
 import { GLASS } from "@/components/glass";
 import { ListSkeleton } from "@/components/motion";
 import OrderDetailModal from "@/components/OrderDetailModal";
@@ -35,10 +36,10 @@ export default function PortalOrders({ session, onToast, onComplete }: {
   const validate = async (o: PortalOrder) => {
     setBusy(o.id);
     try {
-      await validatePortalOrder(session, o.id, `Validée DC depuis l'app (${session.name}).`);
+      const r = await runOrQueue(session, "portal.validate", `Validation DC — ${o.name}`, [o.id, `Validée DC depuis l'app (${session.name}).`]);
       setOrders(list => (list || []).filter(x => x.id !== o.id));
-      onToast(`${o.name} validée DC`, "success");
-    } catch (e: any) { onToast(odoo.isNetworkError(e) ? "Hors ligne : validation impossible" : `Validation refusée : ${e?.message || e}`, "error"); }
+      onToast(r.queued ? `${o.name} : validation enregistrée hors ligne, envoi au retour du réseau` : `${o.name} validée DC`, r.queued ? "info" : "success");
+    } catch (e: any) { onToast(`Validation refusée : ${e?.message || e}`, "error"); }
     setBusy(null);
   };
 

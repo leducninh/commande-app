@@ -3,6 +3,7 @@ import LogoutButton from "@/components/LogoutButton";
 import HomeButton, { HOME_EVENT } from "@/components/HomeButton";
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import * as odoo from "@/lib/odoo";
+import { runOrQueue } from "@/lib/offlineTasks";
 import AppointmentModal from "@/components/AppointmentModal";
 import ClientNoteModal from "@/components/ClientNoteModal";
 import OfflineBar from "@/components/OfflineBar";
@@ -979,6 +980,11 @@ export default function OrderScreen({ session, onBack, onToast, desktop }: Props
   const bonFileInput = useRef<HTMLInputElement>(null);
   const bonPickOrigin = useRef<"hub" | "home" | "client">("hub");
   const pickBonFile = (origin: "hub" | "home" | "client") => {
+    // Seule fonction qui demande le réseau : l'analyse du bon est faite par Claude.
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      onToast("Charger la commande : connexion requise (le bon est analysé par Claude). Tout le reste fonctionne hors ligne.", "info");
+      return;
+    }
     bonPickOrigin.current = origin;
     bonFileInput.current?.click();
   };
@@ -1466,14 +1472,11 @@ export default function OrderScreen({ session, onBack, onToast, desktop }: Props
           });
           const draft = editOrder.state === "draft" || editOrder.state === "sent";
           for (const l of free) cmds.push(draft ? [2, l.id] : [1, l.id, { product_uom_qty: 0 }]);
-          await odoo.write(session, "sale.order", [editOrder.id], {
+          const upd = await runOrQueue(session, "order.update", `Modification — ${editOrder.name || "commande"}`, [editOrder.id, {
             order_line: cmds,
             ...(tag && !clientBlocked ? { tag_ids: [[4, tag]] } : {}),
-          });
-          await odoo.callMethod(session, "sale.order", "message_post", [[editOrder.id]], {
-            body: `Commande ${editOrder.validate === false ? "" : "portail "}modifiée depuis l'app par ${session.name}${tag && !clientBlocked ? " et validée DC" : ""}.${orderNote ? `<br/>${orderNote.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/\n/g, "<br/>")}` : ""}`,
-            message_type: "comment", subtype_xmlid: "mail.mt_note", body_is_html: true,
-          }).catch(() => {});
+          }, `Commande ${editOrder.validate === false ? "" : "portail "}modifiée depuis l'app par ${session.name}${tag && !clientBlocked ? " et validée DC" : ""}.${orderNote ? `<br/>${orderNote.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/\n/g, "<br/>")}` : ""}`]);
+          if (upd.queued) onToast("Hors ligne : modification enregistrée, envoi à Odoo au retour du réseau", "info");
         } catch (e: any) {
           onToast(odoo.isNetworkError(e) ? "Hors ligne : la commande portail n'a pas pu être complétée" : `Odoo a refusé l'ajout : ${e?.message || e}`, "error");
           setSubmitting(false);
@@ -3357,6 +3360,13 @@ function ClientHub({ session, client, hasDraft, onPrep, onOrder, onHistory, onAp
 }) {
   const cercle15 = useCercle15(session);   // clients Cercle 15 (badge)
   const [stats, setStats] = useState<{ ca: number; count: number; lastDate: string | null } | null>(null);
+  // Hors ligne : « Charger la commande » (analyse par Claude) est la seule tuile grisée.
+  const [hubOnline, setHubOnline] = useState(true);
+  useEffect(() => {
+    const upd = () => setHubOnline(typeof navigator === "undefined" ? true : navigator.onLine);
+    upd(); window.addEventListener("online", upd); window.addEventListener("offline", upd);
+    return () => { window.removeEventListener("online", upd); window.removeEventListener("offline", upd); };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -3424,7 +3434,7 @@ function ClientHub({ session, client, hasDraft, onPrep, onOrder, onHistory, onAp
   const cards = [
     { key: "order", icon: "cart", title: "Saisie de commande", subtitle: hasDraft ? "Brouillon en attente" : "Nouveau devis", primary: true, badge: hasDraft, onClick: onOrder },
     { key: "prep", icon: "list", title: "Préparer le RDV", subtitle: "CA, offres du cycle, propositions", primary: false, badge: false, onClick: onPrep },
-    { key: "bon", icon: "wand", title: "Charger la commande", subtitle: "PDF, Excel, Word, JPG, PNG, etc.", primary: false, badge: false, onClick: onImportBon },
+    { key: "bon", icon: "wand", title: "Charger la commande", subtitle: hubOnline ? "PDF, Excel, Word, JPG, PNG, etc." : "Connexion requise", primary: false, badge: false, onClick: onImportBon, off: !hubOnline },
     { key: "history", icon: "clock", title: "Historique", subtitle: "Commandes passées", primary: false, badge: false, onClick: onHistory },
     { key: "rdv", icon: "calendar", title: "Prendre un RDV", subtitle: "Agenda Odoo", primary: false, badge: false, onClick: onAppointment },
     { key: "note", icon: "note", title: "Note client", subtitle: "Compte rendu, vocal ou écrit", primary: false, badge: false, onClick: onNote },
@@ -3512,7 +3522,7 @@ function ClientHub({ session, client, hasDraft, onPrep, onOrder, onHistory, onAp
             <button key={c.key} onClick={off ? undefined : c.onClick} disabled={off}
               title={off ? "Non disponible pour un prospect" : undefined}
               style={{ position: "relative" as const, textAlign: "left" as const, padding: "14px 14px", borderRadius: 16, border: `1.5px solid ${C.border}`, background: C.white, color: C.text,
-                cursor: off ? "not-allowed" : "pointer", opacity: off ? 0.4 : 1, fontFamily: "inherit", boxShadow: C.shadow, minWidth: 0 }}>
+                cursor: off ? "not-allowed" : "pointer", opacity: off ? 0.4 : (c as any).off ? 0.5 : 1, fontFamily: "inherit", boxShadow: C.shadow, minWidth: 0 }}>
               {/* Note client : bouton REC → dictée immédiate */}
               {c.key === "note" && !off && (
                 <span role="button" tabIndex={0} aria-label="Dicter une note tout de suite" title="Dicter une note tout de suite"
@@ -3740,7 +3750,7 @@ function ClientHistory({ session, client }: { session: odoo.OdooSession; client:
         // Hors ligne → historique préchargé pour ce client (si dispo)
         const cached = await sync.getCachedHistory(client.id).catch(() => undefined);
         if (cached) setOrders(cached);
-        else setError("Historique indisponible hors ligne pour ce client");
+        else setError("Historique de ce client : pas encore téléchargé pour le hors-ligne (pastille réseau › Télécharger)");
       }
       setLoading(false);
     })();
@@ -4441,7 +4451,7 @@ function CatalogStep({ session, loyaltyPrograms, cart, onQtyChange, freeItems, o
       // Hors ligne → favoris préchargés pour ce client (si dispo)
       const cached = await sync.getCachedFavorites(client.id).catch(() => undefined);
       if (cached) { setFavProducts(cached); setFavLoaded(true); }
-      else onToast("Top 40 indisponible hors ligne pour ce client", "info");
+      else onToast("Top 40 de ce client : pas encore téléchargé pour le hors-ligne (pastille réseau › Télécharger)", "info");
     }
     setFavLoading(false);
   };

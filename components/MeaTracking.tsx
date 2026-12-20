@@ -13,6 +13,7 @@ import { loadBatchBdc, pricelistDiscount } from "@/lib/rdvPrep";
 import { buildBdc, downloadBlob, loadBdcImages } from "@/lib/bdcExcel";
 import { loadMeaData, savePlan, planKey, saveLocalPlan, meaTargets, type MeaData, type Plan } from "@/lib/meaTracking";
 import AppointmentModal from "@/components/AppointmentModal";
+import { runOrQueue } from "@/lib/offlineTasks";
 import { getMineOnly, setMineOnly } from "@/lib/clients";
 
 const C = {
@@ -35,7 +36,7 @@ const STAT: Record<Status, { label: string; color: string; soft: string }> = {
 
 // Clients « indirects » : étiquette contenant « indirect » sur la fiche client,
 // ou sur au moins une de leurs commandes (ex. « CA indirect », « CA Indirect Mlle Bio »).
-async function loadIndirect(session: odoo.OdooSession, ids: number[]): Promise<Set<number>> {
+export async function loadIndirect(session: odoo.OdooSession, ids: number[]): Promise<Set<number>> {
   const out = new Set<number>();
   if (!ids.length) return out;
   const byTag: any[] = await odoo.searchRead(session, "res.partner", [["id", "in", ids], ["category_id.name", "ilike", "indirect"]], ["id"], 0).catch(() => []);
@@ -54,7 +55,7 @@ async function loadIndirect(session: odoo.OdooSession, ids: number[]): Promise<S
 // client). Champ absent de la base : ignoré (regroupement « Non renseigné »).
 export const GROUP_FIELDS = { reseau: "x_adherent_reseau_id", categorie: "x_categorie_statistique_id" } as const;
 type GroupBy = "none" | keyof typeof GROUP_FIELDS;
-async function loadGroups(session: odoo.OdooSession, ids: number[]): Promise<Record<keyof typeof GROUP_FIELDS, Map<number, string>>> {
+export async function loadGroups(session: odoo.OdooSession, ids: number[]): Promise<Record<keyof typeof GROUP_FIELDS, Map<number, string>>> {
   const out = { reseau: new Map<number, string>(), categorie: new Map<number, string>() };
   if (!ids.length) return out;
   const meta: any = await odoo.callMethod(session, "res.partner", "fields_get", [Object.values(GROUP_FIELDS)], { attributes: ["type"] }).catch(() => ({}));
@@ -67,7 +68,7 @@ async function loadGroups(session: odoo.OdooSession, ids: number[]): Promise<Rec
 const NO_GROUP = "Non renseigné";
 
 // Prochain RDV (non annulé) de chaque client, sur les 6 mois à venir.
-async function loadNextVisits(session: odoo.OdooSession): Promise<Map<number, Date>> {
+export async function loadNextVisits(session: odoo.OdooSession): Promise<Map<number, Date>> {
   const now = new Date(), to = new Date(); to.setMonth(to.getMonth() + 6);
   const domain = [["user_id", "=", session.uid], ["start", ">=", toOdoo(now)], ["start", "<=", toOdoo(to)]];
   const rows = await odoo.searchRead(session, "calendar.event", domain, ["start", "res_model", "res_id", "x_studio_annul"], 0, "start asc")
@@ -142,7 +143,7 @@ export default function MeaDashboard({ session, onClose, onOpenClient, onToast }
       .then(d => {
         setData(d); setKey(k => d.campaigns.some(c => c.key === k && (showAll || c.active)) ? k : (d.campaigns.find(c => showAll || c.active) || d.campaigns[0])?.key || "");
       })
-      .catch(e => setError(odoo.isNetworkError(e) ? "Indisponible hors ligne." : (e?.message || "Lecture impossible")));
+      .catch(e => setError(odoo.isNetworkError(e) ? "Pas encore téléchargé pour le hors-ligne (pastille réseau › Télécharger)." : (e?.message || "Lecture impossible")));
     reloadVisits();
   }, [session, reloadVisits, mine]);
 
@@ -193,8 +194,9 @@ export default function MeaDashboard({ session, onClose, onOpenClient, onToast }
     }
     setSaving(k); setErr("");
     try {
-      const id = await savePlan(session, data.tracking, key, clientId, next);
-      setData(d => d && { ...d, plans: new Map(d.plans).set(k, { ...next, id }) });
+      const r = await runOrQueue<number>(session, "mea.savePlan", `Suivi MEA — ${key}`, [data.tracking, key, clientId, next]);
+      setData(d => d && { ...d, plans: new Map(d.plans).set(k, { ...next, id: r.result ?? next.id }) });
+      if (r.queued) onToast("Hors ligne : enregistré, envoi à Odoo au retour du réseau", "info");
     } catch (e: any) {
       setErr(odoo.isNetworkError(e) ? "Hors ligne : prévision non enregistrée" : `Enregistrement refusé : ${e?.message || e}`);
     }

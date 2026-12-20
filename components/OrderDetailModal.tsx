@@ -4,6 +4,7 @@
 import { createPortal } from "react-dom";
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as odoo from "@/lib/odoo";
+import { runOrQueue } from "@/lib/offlineTasks";
 import { messageText } from "@/lib/text";
 import { loadOrderDetail, type OrderDetail, type DetailLine, type DetailPicking } from "@/lib/orderDetail";
 import { odooRecordUrl } from "@/lib/perimes";
@@ -101,11 +102,13 @@ export default function OrderDetailModal({ session, order, stateLabel, onClose: 
         html = html.split(`@${esc}`).join(`<a href="#" class="o_mail_redirect" data-oe-id="${m.partnerId}" data-oe-model="res.partner" target="_blank">@${esc}</a>`);
       }
       // Note INTERNE (mt_note) : visible du service client, jamais envoyée au client.
-      await odoo.callMethod(session, "sale.order", "message_post", [[order.id]], {
+      const r = await runOrQueue(session, "order.message", `Message — ${order.name || "commande"}`, [order.id, {
         body: html, message_type: "comment", subtype_xmlid: "mail.mt_note", body_is_html: true,
         ...(used.length ? { partner_ids: used.map(m => m.partnerId) } : {}),
-      });
-      setReply(""); setMentions([]); setMq(null); await loadMsgs();
+      }]);
+      setReply(""); setMentions([]); setMq(null);
+      if (r.queued) alert("Hors ligne : message enregistré, il partira au retour du réseau.");
+      else await loadMsgs();
     } catch (e: any) { alert(odoo.isNetworkError(e) ? "Hors ligne : message non envoyé" : `Envoi refusé : ${e?.message || e}`); }
     setPosting(false);
   };
@@ -115,7 +118,7 @@ export default function OrderDetailModal({ session, order, stateLabel, onClose: 
     setDetail(null); setError("");
     loadOrderDetail(session, order.id)
       .then(d => { if (alive) setDetail(d); })
-      .catch(e => { if (alive) setError(odoo.isNetworkError(e) ? "Détail indisponible hors ligne" : `Détail indisponible : ${e?.message || e}`); });
+      .catch(e => { if (alive) setError(odoo.isNetworkError(e) ? "Détail : pas encore téléchargé pour le hors-ligne (pastille réseau › Télécharger)" : `Détail indisponible : ${e?.message || e}`); });
     return () => { alive = false; };
   }, [session, order.id]);
 

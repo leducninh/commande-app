@@ -23,7 +23,7 @@ export default function CaEquipesTable({ session }: { session: odoo.OdooSession 
   useEffect(() => {
     let alive = true;
     loadCaEquipes(session).then(d => { if (alive) setData(d); })
-      .catch(e => { if (alive) setError(odoo.isNetworkError(e) ? "Hors ligne : tableau indisponible." : String(e?.message || e)); });
+      .catch(e => { if (alive) setError(odoo.isNetworkError(e) ? "Pas encore téléchargé pour le hors-ligne (pastille réseau › Télécharger)." : String(e?.message || e)); });
     return () => { alive = false; };
   }, [session]);
 

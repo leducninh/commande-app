@@ -171,7 +171,7 @@ export default function AgendaGlass({ session, onOpenPlanning, onOpenClient, onO
         <div style={{ fontSize: 12, fontWeight: 800, color: C.muted, marginBottom: 8, textTransform: "uppercase" as const, letterSpacing: "0.04em" }}>
           {sameDay(selected, today) ? "Aujourd'hui" : selected.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" })}
         </div>
-        {state === "offline" && <div style={{ fontSize: 13, color: C.muted }}>Agenda indisponible hors ligne.</div>}
+        {state === "offline" && <div style={{ fontSize: 13, color: C.muted }}>Agenda : pas encore téléchargé pour le hors-ligne (pastille réseau › Télécharger).</div>}
         {state !== "offline" && dayEvents.length === 0 && (
           <div style={{ fontSize: 13, color: C.faint }}>{state === "loading" ? "…" : "Rien de prévu."}</div>
         )}
