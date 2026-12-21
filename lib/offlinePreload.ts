@@ -42,8 +42,8 @@ export function setItemTime(id: string, at = Date.now()) {
 const sameDay = (a: number, b: number) => new Date(a).toDateString() === new Date(b).toDateString();
 
 // Téléchargement AUTOMATIQUE en tâche de fond (sans le bouton) : chaque élément
-// coché par défaut au plus UNE FOIS PAR JOUR (pas l'historique des clients, très
-// long). Un seul passage à la fois. Le bouton « Télécharger » force, lui, le
+// au plus UNE FOIS PAR JOUR. L'historique des clients (très long) passe EN
+// DERNIER, une fois tous les autres éléments téléchargés. Un seul passage à la fois. Le bouton « Télécharger » force, lui, le
 // téléchargement, même déjà fait dans la journée.
 let _autoRunning = false;
 export function isAutoPreloading() { return _autoRunning; }
@@ -52,13 +52,19 @@ export async function autoPreload(session: odoo.OdooSession): Promise<string[]> 
   _autoRunning = true;
   try {
     const times = getItemTimes(), now = Date.now();
-    const due = OFFLINE_ITEMS.filter(i => i.on && !(times[i.id] && sameDay(times[i.id], now))).map(i => i.id);
+    const due = OFFLINE_ITEMS.filter(i => !(times[i.id] && sameDay(times[i.id], now))).map(i => i.id);
     if (!due.length) return [];
     if (due.includes("catalogue")) {
       try { await (await import("@/lib/sync")).preloadCatalog(session, () => {}); setItemTime("catalogue"); } catch {}
     }
-    const only = due.filter(id => id !== "catalogue");
+    const HIST = "Historique de mes clients";
+    const only = due.filter(id => id !== "catalogue" && id !== HIST);
     if (only.length) await preloadOffline(session, undefined, { only });
+    // Historique des clients : en dernier, seulement si tous les autres éléments
+    // sont à jour aujourd'hui.
+    const t2 = getItemTimes();
+    const othersDone = OFFLINE_ITEMS.filter(i => i.id !== HIST).every(i => t2[i.id] && sameDay(t2[i.id], Date.now()));
+    if (due.includes(HIST) && othersDone) await preloadOffline(session, undefined, { only: [HIST] });
     return due;
   } finally { _autoRunning = false; }
 }
