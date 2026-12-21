@@ -94,6 +94,16 @@ export function rememberRecords(db: string, uid: number, params: any, result: an
   }).catch(() => {});
 }
 
+// RDV supprimé : retiré de la copie locale (sinon il réapparaîtrait hors ligne).
+export function forgetRecord(db: string, uid: number, model: string, id: number) {
+  const k = recKey(db, uid, model);
+  kvGet<{ at: number; rows: Record<number, any> }>(STORES.rpc, k).then(cur => {
+    if (!cur?.rows?.[id]) return;
+    delete cur.rows[id];
+    return kvSet(STORES.rpc, k, cur);
+  }).catch(() => {});
+}
+
 const idOf = (v: any) => Array.isArray(v) ? v[0] : v;
 // Évalue une condition simple ; undefined = opérateur non géré (on renonce).
 function leaf(r: any, [f, op, val]: any[]): boolean | undefined {

@@ -4,6 +4,7 @@ import HomeButton, { HOME_EVENT } from "@/components/HomeButton";
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import * as odoo from "@/lib/odoo";
 import { runOrQueue } from "@/lib/offlineTasks";
+import { forgetRecord } from "@/lib/rpcCache";
 import AppointmentModal from "@/components/AppointmentModal";
 import ClientNoteModal from "@/components/ClientNoteModal";
 import OfflineBar from "@/components/OfflineBar";
@@ -2534,6 +2535,26 @@ function HomeScreen({ session, onNewOrder, onOpenClient, onToast, initialDate }:
     }
   };
 
+  // Suppression définitive du RDV dans Odoo (et donc dans Outlook), après
+  // confirmation. Hors ligne : mise en file, envoyée au retour du réseau.
+  const [deleting, setDeleting] = useState(false);
+  const deleteEvent = async (e: any) => {
+    if (!window.confirm(`Supprimer définitivement ce RDV ?\n\n${e.name || "RDV"}\n\nIl sera supprimé du calendrier Odoo (et d'Outlook). Cette action est irréversible — pour garder une trace, utilise plutôt « Annuler le RDV ».`)) return;
+    setDeleting(true);
+    try {
+      const r = await runOrQueue(session, "event.delete", `Suppression RDV — ${e.name || "RDV"}`, [e.id]);
+      setEvents(list => list.filter(x => x.id !== e.id));
+      forgetRecord(session.config?.db || "", session.uid, "calendar.event", e.id);
+      onToast(r.queued ? "Suppression enregistrée hors ligne — envoyée au retour du réseau" : "RDV supprimé", r.queued ? "info" : "success");
+      setSelectedEvent(null);
+      if (!r.queued) setReloadKey(k => k + 1);
+    } catch (err: any) {
+      onToast("Odoo a refusé la suppression : " + (err?.message || err), "error");
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   const eventsByDay = days.map(d => events.filter(e => eventOnDay(e, d)));
   // En vue Mois, on ne compte que les RDV du mois (la grille déborde sur les mois voisins).
   const totalCount = view === "month"
@@ -2996,6 +3017,10 @@ function HomeScreen({ session, onNewOrder, onOpenClient, onToast, initialDate }:
                     </button>
                   )}
                 </div>
+                <button onClick={() => deleteEvent(e)} disabled={deleting}
+                  style={{ padding: "11px", background: deleting ? C.muted : "#dc2626", color: "#fff", border: "none", borderRadius: 12, fontSize: 14, fontWeight: 700, cursor: deleting ? "default" : "pointer", fontFamily: "inherit" }}>
+                  {deleting ? "Suppression…" : "Supprimer"}
+                </button>
                 <button onClick={() => setSelectedEvent(null)}
                   style={{ padding: "11px", background: "transparent", color: C.muted, border: "none", borderRadius: 12, fontSize: 13, fontWeight: 600, cursor: "pointer", fontFamily: "inherit" }}>
                   Fermer

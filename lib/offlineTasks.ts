@@ -42,6 +42,8 @@ const TASKS: Record<string, Task> = {
     if (signer?._new) s = { ...signer, id: await sg.createContact(session, signer._new.clientId, signer._new.form) };
     return sg.createRequest(session, tpl, s, clientName, "email");
   },
+  // RDV supprimé (unlink) — relance la synchro Outlook comme toute écriture de RDV.
+  "event.delete": (session, eventId: number) => odoo.callMethod(session, "calendar.event", "unlink", [[eventId]]),
   "sign.resend": async (session, id: number) => (await import("@/lib/sign")).resend(session, id),
   "sign.cancel": async (session, id: number) => (await import("@/lib/sign")).cancelRequest(session, id),
   "sign.updateEmail": async (session, partnerId: number, email: string) => (await import("@/lib/sign")).updateContactEmail(session, partnerId, email),

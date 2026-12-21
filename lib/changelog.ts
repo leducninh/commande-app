@@ -8,6 +8,7 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     date: "2026-12-21",
     items: [
+      "Calendrier, fiche d'un rendez-vous : nouveau bouton « Supprimer » (après confirmation) — le RDV est supprimé d'Odoo et d'Outlook. Hors ligne, la suppression part au retour du réseau. « Annuler le RDV » reste là pour garder une trace.",
       "Accueil, Aujourd'hui : les étiquettes Odoo du RDV (Visite commerciale, Animation…) s'affichent en petit, avec leur couleur du calendrier Odoo ; la ville n'est jamais coupée (l'étiquette l'est si besoin) ; lignes de RDV moins hautes.",
       "Accueil : le bloc Agenda ne garde que « Aujourd'hui » (RDV du jour, Commander, itinéraire) et le lien « Ouvrir le calendrier » — plus de grille semaine / mois. Partout dans l'app, « Agenda » et « Planning » deviennent « Calendrier » (Mon calendrier, Calendrier Odoo…).",
       "Retour périmés : dans l'onglet Périmés repris, le récapitulatif n'affiche plus que « Valeur des périmés repris (décote appliquée) » ; le détail (échange, remise, solde) et les boutons Créer le BC / Échanger plus tard / Avoir sont dans l'onglet Échange.",
