@@ -419,7 +419,7 @@ function byRef(a: any, b: any): number {
 
 // ── Type de produit Odoo (x_type_de_produit_id sur product.template) ──────────
 // Volontairement PAS la liste brute des types Odoo : seulement les six catégories
-// utiles en visite. « Accessoires » regroupe plusieurs types Odoo (sacs, éponges).
+// utiles en visite. « Accessoires » regroupe plusieurs types Odoo (éponges…) ; les sacs ont leur ligne.
 //
 // Le rattachement se fait par MOT-CLÉ sur le libellé, pas sur l'ID : les IDs de
 // x_type_de_produit diffèrent d'une base à l'autre, et un libellé au singulier,
@@ -438,7 +438,9 @@ const PRODUCT_TYPE_GROUPS: { id: string; label: string; patterns: RegExp[]; also
     also: p => /^5/.test(String(p.default_code || "").trim()) },
   { id: "travel",      label: "Travel size",  patterns: [/travel/i] },
   { id: "miniatures",  label: "Miniatures",   patterns: [/miniature/i] },
-  { id: "accessoires", label: "Accessoires",  patterns: [/\bsacs?\b/i, /[ée]ponge/i, /accessoire/i] },
+  // Sacs : ligne à part (Type de produit Odoo = « Sac ») — retiré d'Accessoires (21/12/2026).
+  { id: "accessoires", label: "Accessoires",  patterns: [/[ée]ponge/i, /accessoire/i] },
+  { id: "sacs",        label: "Sacs",         patterns: [/\bsacs?\b/i] },
   { id: "plv",         label: "PLV",          patterns: [/\bplv\b/i, /pr[ée]sentoir/i, /publicit/i, /merchandising/i],
     also: p => /^6/.test(String(p.default_code || "").trim())
       || /^(pr[ée]sentoir|chevalet|panneau|stop-rayon|r[ée]glette|brochure|emballage vide|vitrophanie|affiche)/i.test(String(p.name || "")) },];
