@@ -1,7 +1,7 @@
 // lib/bdcExcel.ts — généré DANS LE NAVIGATEUR (exceljs chargé à la demande).
 // Bon de commande MEA au format des BDC de séminaire (« BDC MEA Sérum tarifs
 // 2026 ») : code et libellé client, remise client, une ligne par produit mis en
-// avant (code, désignation, EAN, PU HT, PPC TTC, achats N-1, proposition
+// avant (code, désignation, EAN, PU HT, PPC TTC, proposition
 // commerciale, 2 dates de livraison, total remisé), puis les unités gratuites
 // (produits de vente offerts), puis les PLV / présentoirs / testeurs du modèle
 // (offerts ou payants). Pas de séparateurs. Les totaux restent des formules : le DC peut modifier les quantités.
@@ -70,13 +70,13 @@ export async function buildBdc(clients: BdcClient[], images?: BdcImages): Promis
     const ws = wb.addWorksheet(sheetName(cl.name, used), { views: [{ showGridLines: false }], pageSetup: { orientation: "landscape", fitToPage: true, fitToWidth: 1, fitToHeight: 0 } });
     ws.columns = [
       { width: 20 }, { width: 12 }, { width: 44 }, { width: 16 }, { width: 10 }, { width: 10 },
-      { width: 12 }, { width: 14 }, { width: 16 }, { width: 16 }, { width: 16 },
+      { width: 14 }, { width: 16 }, { width: 16 }, { width: 16 },
     ];
     // Lignes d'en-tête de hauteur fixe (sinon Excel les agrandit), titre sur D→K.
     ws.getRow(1).height = 14; ws.getRow(2).height = 30;
     [3, 4, 5].forEach(n => { ws.getRow(n).height = 18; });
     ws.getRow(6).height = 8;
-    ws.mergeCells("D2:K2");
+    ws.mergeCells("D2:J2");
     if (images?.logo) {
       const id = wb.addImage({ base64: images.logo, extension: "png" });
       ws.addImage(id, { tl: { col: 0.1, row: 0.3 }, ext: { width: 128, height: 70 } });
@@ -85,9 +85,9 @@ export async function buildBdc(clients: BdcClient[], images?: BdcImages): Promis
     t.value = `Bon de Commande ${c.campaign.key}`;
     t.font = { bold: true, size: 16, color: { argb: TEAL } };
     t.alignment = { horizontal: "right", vertical: "middle", shrinkToFit: true };
-    ws.getCell("K3").value = `Tarifs ${year}`;
-    ws.getCell("K3").alignment = { horizontal: "right" };
-    ws.getCell("K3").font = { color: { argb: MUTED } };
+    ws.getCell("J3").value = `Tarifs ${year}`;
+    ws.getCell("J3").alignment = { horizontal: "right" };
+    ws.getCell("J3").font = { color: { argb: MUTED } };
 
     const label = (cell: string, text: string, value: any) => {
       ws.getCell(cell).value = text; ws.getCell(cell).font = { bold: true };
@@ -102,7 +102,7 @@ export async function buildBdc(clients: BdcClient[], images?: BdcImages): Promis
 
     const head = ws.getRow(7);
     const pcts = Array.from(new Set(c.products.map(p => p.meaPct || 0)));
-    head.values = ["", "Code article", "Désignation", "Code EAN", pcts.length === 1 && pcts[0] > 0 ? `PU HT €\n(remise MEA −${pcts[0]} %)` : pcts.some(x => x > 0) ? "PU HT €\n(remisé MEA)" : "PU HT €", "PPC TTC €", `Achats ${year - 1}\n(année complète)`, "Proposition commerciale",
+    head.values = ["", "Code article", "Désignation", "Code EAN", pcts.length === 1 && pcts[0] > 0 ? `PU HT €\n(remise MEA −${pcts[0]} %)` : pcts.some(x => x > 0) ? "PU HT €\n(remisé MEA)" : "PU HT €", "PPC TTC €", "Proposition commerciale",
       "Date de livraison 1\n…… / …… / ……", "Date de livraison 2\n…… / …… / ……", "Total Remisé HT €"];
     head.height = 36;
     head.eachCell((cell, col) => {
@@ -117,16 +117,16 @@ export async function buildBdc(clients: BdcClient[], images?: BdcImages): Promis
     const first = r;
     for (const p of c.products) {
       const row = ws.getRow(r);
-      row.values = ["", Number(p.code) || p.code, p.name, p.ean ? (Number(p.ean) || p.ean) : "", Math.round(p.price * (1 - (p.meaPct || 0) / 100) * 100) / 100, p.ppc || null, p.n1 || 0, p.proposal || 0, p.proposal || null, null];
-      ws.getCell(`K${r}`).value = { formula: `((E${r}*I${r})+(E${r}*J${r}))*(1-$E$5)` } as any;
-      for (const col of ["B", "C", "D", "E", "F", "G", "H", "I", "J", "K"]) {
+      row.values = ["", Number(p.code) || p.code, p.name, p.ean ? (Number(p.ean) || p.ean) : "", Math.round(p.price * (1 - (p.meaPct || 0) / 100) * 100) / 100, p.ppc || null, p.proposal || 0, p.proposal || null, null];
+      ws.getCell(`J${r}`).value = { formula: `((E${r}*H${r})+(E${r}*I${r}))*(1-$E$5)` } as any;
+      for (const col of ["B", "C", "D", "E", "F", "G", "H", "I", "J"]) {
         const cell = ws.getCell(`${col}${r}`);
         cell.border = box;
         cell.alignment = { vertical: "middle", horizontal: col === "C" ? "left" : "center", wrapText: col === "C" };
       }
-      ["E", "F", "K"].forEach(col => { ws.getCell(`${col}${r}`).numFmt = EUR; });
+      ["E", "F", "J"].forEach(col => { ws.getCell(`${col}${r}`).numFmt = EUR; });
       ws.getCell(`D${r}`).numFmt = "0";
-      ws.getCell(`H${r}`).font = { bold: true, color: { argb: TEAL } };
+      ws.getCell(`G${r}`).font = { bold: true, color: { argb: TEAL } };
       // Photo du produit dans la colonne A (ligne haute, comme sur les BDC d'origine).
       const img = images?.products.get(p.product.id);
       const ext = img ? imgExt(img.b64) : null;
@@ -138,35 +138,35 @@ export async function buildBdc(clients: BdcClient[], images?: BdcImages): Promis
         // Centrée dans la colonne A (≈ 145 px de large).
         ws.addImage(id, { tl: { col: Math.max(0, (145 - w) / 2) / 145, row: r - 1 + 0.06 }, ext: { width: w, height: h } });
       } else row.height = 30;
+      ws.getCell(`H${r}`).fill = { type: "pattern", pattern: "solid", fgColor: { argb: TEAL_SOFT } };
       ws.getCell(`I${r}`).fill = { type: "pattern", pattern: "solid", fgColor: { argb: TEAL_SOFT } };
-      ws.getCell(`J${r}`).fill = { type: "pattern", pattern: "solid", fgColor: { argb: TEAL_SOFT } };
       r++;
     }
     const last = Math.max(first, r - 1);
     const tot = ws.getRow(r);
     ws.getCell(`D${r}`).value = "TOTAL";
-    for (const col of ["G", "H", "I", "J", "K"]) ws.getCell(`${col}${r}`).value = { formula: `SUM(${col}${first}:${col}${last})` } as any;
+    for (const col of ["G", "H", "I", "J"]) ws.getCell(`${col}${r}`).value = { formula: `SUM(${col}${first}:${col}${last})` } as any;
     tot.eachCell(cell => { cell.font = { bold: true }; cell.border = box; });
-    ws.getCell(`K${r}`).numFmt = EUR;
+    ws.getCell(`J${r}`).numFmt = EUR;
     r += 2;
 
     // Unités gratuites de l'offre (produits de vente offerts), s'il y en a.
     if (c.free.length) {
       ws.getCell(`C${r}`).value = "Unités gratuites";
       ws.getCell(`C${r}`).font = { bold: true, color: { argb: TEAL } };
-      ws.getCell(`H${r}`).value = "Quantité"; ws.getCell(`H${r}`).font = { bold: true, color: { argb: MUTED }, size: 9 };
-      ws.getCell(`H${r}`).alignment = { horizontal: "center" };
+      ws.getCell(`G${r}`).value = "Quantité"; ws.getCell(`G${r}`).font = { bold: true, color: { argb: MUTED }, size: 9 };
+      ws.getCell(`G${r}`).alignment = { horizontal: "center" };
       r++;
       for (const f of c.free) {
         ws.getCell(`B${r}`).value = Number(f.code) || f.code;
         ws.getCell(`C${r}`).value = f.name;
         ws.getCell(`D${r}`).value = f.ean ? (Number(f.ean) || f.ean) : ""; ws.getCell(`D${r}`).numFmt = "0";
-        ws.getCell(`H${r}`).value = f.qty;
-        for (const col of ["B", "C", "D", "H"]) {
+        ws.getCell(`G${r}`).value = f.qty;
+        for (const col of ["B", "C", "D", "G"]) {
           ws.getCell(`${col}${r}`).border = box;
           ws.getCell(`${col}${r}`).alignment = { vertical: "middle", horizontal: col === "C" ? "left" : "center" };
         }
-        ws.getCell(`H${r}`).font = { bold: true, color: { argb: TEAL } };
+        ws.getCell(`G${r}`).font = { bold: true, color: { argb: TEAL } };
         r++;
       }
       r++;
@@ -178,7 +178,7 @@ export async function buildBdc(clients: BdcClient[], images?: BdcImages): Promis
     if (extras?.length) {
       ws.getCell(`C${r}`).value = "PLV, présentoirs, testeurs";
       ws.getCell(`C${r}`).font = { bold: true, color: { argb: TEAL } };
-      for (const [col, t] of [["E", "PU HT €"], ["H", "Quantité"], ["K", "Total HT €"]] as const) {
+      for (const [col, t] of [["E", "PU HT €"], ["G", "Quantité"], ["J", "Total HT €"]] as const) {
         ws.getCell(`${col}${r}`).value = t; ws.getCell(`${col}${r}`).font = { bold: true, color: { argb: MUTED }, size: 9 };
         ws.getCell(`${col}${r}`).alignment = { horizontal: "center" };
       }
@@ -187,29 +187,29 @@ export async function buildBdc(clients: BdcClient[], images?: BdcImages): Promis
         ws.getCell(`B${r}`).value = Number(e.code) || e.code;
         ws.getCell(`C${r}`).value = e.name;
         ws.getCell(`D${r}`).value = e.ean ? (Number(e.ean) || e.ean) : ""; ws.getCell(`D${r}`).numFmt = "0";
-        ws.getCell(`H${r}`).value = e.qty;
-        if (e.free) { ws.getCell(`E${r}`).value = "Offert"; ws.getCell(`K${r}`).value = 0; }
-        else { ws.getCell(`E${r}`).value = e.price; ws.getCell(`K${r}`).value = { formula: `E${r}*H${r}` } as any; extraTotals.push(`K${r}`); }
-        for (const col of ["B", "C", "D", "E", "H", "K"]) {
+        ws.getCell(`G${r}`).value = e.qty;
+        if (e.free) { ws.getCell(`E${r}`).value = "Offert"; ws.getCell(`J${r}`).value = 0; }
+        else { ws.getCell(`E${r}`).value = e.price; ws.getCell(`J${r}`).value = { formula: `E${r}*G${r}` } as any; extraTotals.push(`J${r}`); }
+        for (const col of ["B", "C", "D", "E", "G", "J"]) {
           ws.getCell(`${col}${r}`).border = box;
           ws.getCell(`${col}${r}`).alignment = { vertical: "middle", horizontal: col === "C" ? "left" : "center", wrapText: col === "C" };
         }
         if (!e.free) ws.getCell(`E${r}`).numFmt = EUR;
         else ws.getCell(`E${r}`).font = { bold: true, color: { argb: "FF16A34A" } };
-        ws.getCell(`K${r}`).numFmt = EUR;
-        ws.getCell(`H${r}`).font = { bold: true, color: { argb: TEAL } };
+        ws.getCell(`J${r}`).numFmt = EUR;
+        ws.getCell(`G${r}`).font = { bold: true, color: { argb: TEAL } };
         r++;
       }
       r++;
     }
-    ws.mergeCells(`G${r}:J${r}`);
-    ws.getCell(`G${r}`).value = `TOTAL REMISÉ ${c.campaign.key.toUpperCase()} HT €`;
-    ws.getCell(`G${r}`).alignment = { horizontal: "right" };
-    ws.getCell(`G${r}`).font = { bold: true };
-    ws.getCell(`K${r}`).value = { formula: [`K${last + 1}`, ...extraTotals].join("+") } as any;
-    ws.getCell(`K${r}`).numFmt = EUR;
-    ws.getCell(`K${r}`).font = { bold: true, color: { argb: TEAL } };
-    ws.getCell(`K${r}`).border = box;
+    ws.mergeCells(`F${r}:I${r}`);
+    ws.getCell(`F${r}`).value = `TOTAL REMISÉ ${c.campaign.key.toUpperCase()} HT €`;
+    ws.getCell(`F${r}`).alignment = { horizontal: "right" };
+    ws.getCell(`F${r}`).font = { bold: true };
+    ws.getCell(`J${r}`).value = { formula: [`J${last + 1}`, ...extraTotals].join("+") } as any;
+    ws.getCell(`J${r}`).numFmt = EUR;
+    ws.getCell(`J${r}`).font = { bold: true, color: { argb: TEAL } };
+    ws.getCell(`J${r}`).border = box;
   }
 
   const buf = await wb.xlsx.writeBuffer();

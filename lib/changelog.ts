@@ -8,6 +8,7 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     date: "2026-12-21",
     items: [
+      "Préparer le RDV / Mes MEA : colonnes « Achats N-1 » et « Achats N » retirées du tableau et du BDC Excel — reste la « Moy. 4 mois » (base de la proposition) à l'écran.",
       "Retour périmés : la commande de périmés est créée avec le Type de commande « Geste Co », la Note interne « GESTE CO PERIMES » et l'étiquette « Geste Co Périmés » (créée dans Odoo si elle n'existe pas). L'étiquette « Reprise périmés » n'est plus posée.",
       "Catalogue : la gamme « Cabine » devient « Exclusif Institut », avec 2 sous-catégories (affichées quand on l'ouvre) : Cabine (les articles de l'ancienne gamme Cabine) et Accessoires (les accessoires dont la référence commence par 2 ou 4, retirés de Type de produit › Accessoires).",
       "Catalogue, Type de produit : nouvelle ligne « Sacs » (articles dont le Type de produit Odoo est « Sac »), après Accessoires — les sacs ne sont plus mélangés aux accessoires.",
