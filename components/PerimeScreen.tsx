@@ -536,7 +536,9 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
     }
     if (how !== "exchange" && exchanges.length
       && !window.confirm(`Les ${exchanges.length} produit(s) d'échange saisis ne seront pas repris ${how === "refund" ? "(avoir à la place de l'échange)" : "(échange à faire plus tard)"}. Continuer ?`)) return;
-    if (how === "refund" && !window.confirm(`Créer un avoir de ${fmt(returnsTotal)} pour ${client.name} ? Il restera en brouillon dans Odoo.`)) return;
+    if (how === "refund" && !window.confirm(`Créer un avoir de ${fmt(returnsTotal)} HT pour ${client.name} ?\n\n${returnsTotal < perimes.REFUND_AUTO_LIMIT
+      ? `Moins de ${perimes.REFUND_AUTO_LIMIT} € : il sera validé automatiquement dans Odoo.`
+      : `${perimes.REFUND_AUTO_LIMIT} € ou plus : il restera en brouillon et un e-mail de demande de validation sera envoyé à Sissi.`}`)) return;
     setSubmitting(true);
     const localRef = perimes.newLocalRef();
     // Hors du try : le bloc catch doit pouvoir mettre CETTE saisie en file.
