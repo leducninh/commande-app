@@ -60,11 +60,9 @@ export async function autoPreload(session: odoo.OdooSession): Promise<string[]> 
     const HIST = "Historique de mes clients";
     const only = due.filter(id => id !== "catalogue" && id !== HIST);
     if (only.length) await preloadOffline(session, undefined, { only });
-    // Historique des clients : en dernier, seulement si tous les autres éléments
-    // sont à jour aujourd'hui.
-    const t2 = getItemTimes();
-    const othersDone = OFFLINE_ITEMS.filter(i => i.id !== HIST).every(i => t2[i.id] && sameDay(t2[i.id], Date.now()));
-    if (due.includes(HIST) && othersDone) await preloadOffline(session, undefined, { only: [HIST] });
+    // Historique des clients : en dernier, une fois les autres éléments passés
+    // (un élément en échec — droits, base… — ne le bloque pas).
+    if (due.includes(HIST)) await preloadOffline(session, undefined, { only: [HIST] });
     return due;
   } finally { _autoRunning = false; }
 }
