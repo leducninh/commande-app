@@ -31,6 +31,38 @@ export const OFFLINE_ITEMS: { id: string; label: string; on: boolean }[] = [
   { id: "Historique de mes clients", label: "Historique de mes clients (Très long)", on: false },
 ];
 
+// ── Date du dernier téléchargement de chaque élément (sur l'appareil) ──
+const TIMES_KEY = "flow_offline_item_at";
+export function getItemTimes(): Record<string, number> {
+  try { return JSON.parse(localStorage.getItem(TIMES_KEY) || "{}") || {}; } catch { return {}; }
+}
+export function setItemTime(id: string, at = Date.now()) {
+  try { localStorage.setItem(TIMES_KEY, JSON.stringify({ ...getItemTimes(), [id]: at })); } catch {}
+}
+const sameDay = (a: number, b: number) => new Date(a).toDateString() === new Date(b).toDateString();
+
+// Téléchargement AUTOMATIQUE en tâche de fond (sans le bouton) : chaque élément
+// coché par défaut au plus UNE FOIS PAR JOUR (pas l'historique des clients, très
+// long). Un seul passage à la fois. Le bouton « Télécharger » force, lui, le
+// téléchargement, même déjà fait dans la journée.
+let _autoRunning = false;
+export function isAutoPreloading() { return _autoRunning; }
+export async function autoPreload(session: odoo.OdooSession): Promise<string[]> {
+  if (_autoRunning) return [];
+  _autoRunning = true;
+  try {
+    const times = getItemTimes(), now = Date.now();
+    const due = OFFLINE_ITEMS.filter(i => i.on && !(times[i.id] && sameDay(times[i.id], now))).map(i => i.id);
+    if (!due.length) return [];
+    if (due.includes("catalogue")) {
+      try { await (await import("@/lib/sync")).preloadCatalog(session, () => {}); setItemTime("catalogue"); } catch {}
+    }
+    const only = due.filter(id => id !== "catalogue");
+    if (only.length) await preloadOffline(session, undefined, { only });
+    return due;
+  } finally { _autoRunning = false; }
+}
+
 // only : éléments cochés (sans « catalogue ») ; absent = tous sauf l'historique.
 // Historique : fiche + historique de TOUS mes clients (année en cours).
 const MAX_CLIENTS = 300;
@@ -114,7 +146,7 @@ export async function preloadOffline(session: odoo.OdooSession, onProgress?: (p:
   for (let i = 0; i < steps.length; i++) {
     const [label, fn] = steps[i];
     onProgress?.({ step: `Pages hors ligne : ${label}`, done: i, total: steps.length } as SyncProgress);
-    try { await fn(); } catch (e: any) { errors.push(`${label} : ${e?.message || e}`); }
+    try { await fn(); setItemTime(label); } catch (e: any) { errors.push(`${label} : ${e?.message || e}`); }
   }
   onProgress?.({ step: "Pages hors ligne prêtes", done: steps.length, total: steps.length } as SyncProgress);
   return { errors };

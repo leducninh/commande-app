@@ -11,14 +11,14 @@
 // d'OrderScreen, il s'appuie sur lib/network.ts, lib/sync.ts et lib/localdb.ts.
 
 "use client";
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import * as odoo from "@/lib/odoo";
 import { useNetwork } from "@/lib/network";
 import * as sync from "@/lib/sync";
 import { getQueuedOrders, deleteQueuedOrder, QueuedOrder } from "@/lib/localdb";
 import { SHOW_PRODUCT_IMAGES } from "@/lib/features";
 import { oldestServed, resetServed } from "@/lib/rpcCache";
-import { preloadOffline, OFFLINE_ITEMS } from "@/lib/offlinePreload";
+import { preloadOffline, OFFLINE_ITEMS, autoPreload, getItemTimes, setItemTime } from "@/lib/offlinePreload";
 
 function fmtDate(ts?: number): string {
   if (!ts) return "jamais";
@@ -99,25 +99,25 @@ export default function OfflineBar({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [usable, odooDown]);
 
-  // Pages hors ligne rafraîchies en arrière-plan (au plus toutes les 12 h, en
-  // ligne) : sans geste du commercial, chaque page a des données récentes.
+  // Téléchargement automatique en tâche de fond (en ligne) : chaque élément au
+  // plus une fois par jour (lib/offlinePreload.autoPreload). Premier passage 20 s
+  // après l'ouverture, puis vérifié toutes les 30 min (changement de jour).
   useEffect(() => {
     if (!usable || odooDown) return;
-    const KEY = "flow_pages_preload_at";
-    let last = 0; try { last = Number(localStorage.getItem(KEY)) || 0; } catch {}
-    if (Date.now() - last < 12 * 3600 * 1000) return;
-    const t = setTimeout(() => {
-      try { localStorage.setItem(KEY, String(Date.now())); } catch {}
-      preloadOffline(session).catch(() => {});
-    }, 20000);
-    return () => clearTimeout(t);
+    const run = () => { if (!preloadingRef.current) autoPreload(session).then(() => refreshStatus()).catch(() => {}); };
+    const t = setTimeout(run, 20000);
+    const iv = setInterval(run, 30 * 60 * 1000);
+    return () => { clearTimeout(t); clearInterval(iv); };
   }, [usable, odooDown]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // « Télécharger » : d'abord la liste des éléments à cocher (tout coché par
   // défaut, sauf l'historique des clients, long) — 21/12/2026.
   const [picking, setPicking] = useState(false);
+  const [itemTimes, setItemTimes] = useState<Record<string, number>>({});
+  const preloadingRef = useRef(false);
+  useEffect(() => { preloadingRef.current = preloading; }, [preloading]);
   const [picks, setPicks] = useState<Set<string>>(() => new Set(OFFLINE_ITEMS.filter(i => i.on).map(i => i.id)));
-  const openPick = () => { setPicks(new Set(OFFLINE_ITEMS.filter(i => i.on).map(i => i.id))); setPicking(true); };
+  const openPick = () => { setPicks(new Set(OFFLINE_ITEMS.filter(i => i.on).map(i => i.id))); setItemTimes(getItemTimes()); setPicking(true); };
 
   const doPreload = async () => {
     if (!usable) { onToast?.(online ? "Session Odoo expirée — reconnecte-toi d'abord" : "Connexion requise pour préparer le hors-ligne", "error"); return; }
@@ -129,11 +129,11 @@ export default function OfflineBar({
     try {
       const withCatalog = picks.has("catalogue");
       const res = withCatalog ? await sync.preloadCatalog(session, setProgress) : null;
+      if (res) setItemTime("catalogue");
       // Puis les pages cochées (tableau de bord, MEA, calendrier…) : copiées
       // dans le cache des lectures.
       const only = Array.from(picks).filter(id => id !== "catalogue");
       const pages = only.length ? await preloadOffline(session, setProgress, { only }) : { errors: [] as string[] };
-      try { localStorage.setItem("flow_pages_preload_at", String(Date.now())); } catch {}
       if (pages.errors.length) onToast?.(`Hors-ligne : ${pages.errors.length} écran(s) non préchargé(s) — ${pages.errors[0]}`, "error");
       if (!res) { onToast?.(`Hors-ligne prêt : ${only.length} élément(s) téléchargé(s)`, "success"); await refreshStatus(); return; }
       // Rend visible un éventuel échec du chargement MEA (au lieu de l'ignorer).
@@ -290,7 +290,11 @@ export default function OfflineBar({
                       <label key={i.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "4px 0", fontSize: 12.5, color: "#334155", cursor: "pointer" }}>
                         <input type="checkbox" checked={picks.has(i.id)} style={{ width: 16, height: 16, accentColor: "#0d9488" }}
                           onChange={e => setPicks(p => { const n = new Set(p); e.target.checked ? n.add(i.id) : n.delete(i.id); return n; })} />
-                        {i.label}
+                        <span style={{ flex: 1, minWidth: 0 }}>{i.label}</span>
+                        {/* Dernier téléchargement de cet élément */}
+                        <span style={{ fontSize: 11, color: itemTimes[i.id] ? "#64748b" : "#cbd5e1", whiteSpace: "nowrap" }}>
+                          {itemTimes[i.id] ? fmtDate(itemTimes[i.id]) : "jamais"}
+                        </span>
                       </label>
                     ))}
                   </div>
