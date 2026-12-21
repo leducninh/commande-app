@@ -121,7 +121,7 @@ export default function AgendaGlass({ session, onOpenPlanning, onOpenClient, onO
         {state !== "offline" && dayEvents.length === 0 && (
           <div style={{ fontSize: 13, color: C.faint }}>{state === "loading" ? "…" : "Rien de prévu."}</div>
         )}
-        <div className="stagger" style={{ display: "flex", flexDirection: "column" as const, gap: 8, maxHeight: 340, overflowY: "auto" as const }}>
+        <div className="stagger" style={{ display: "flex", flexDirection: "column" as const, gap: 5, maxHeight: 340, overflowY: "auto" as const }}>
           {dayEvents.map(e => {
             const p = e._p;
             const off = cancelled(e);
@@ -129,30 +129,30 @@ export default function AgendaGlass({ session, onOpenPlanning, onOpenClient, onO
             const addr = p ? [p.street, p.zip, p.city].filter(Boolean).join(" ") : "";
             return (
               <div key={e.id}
-                style={{ display: "flex", alignItems: "center", gap: 10, padding: isNext ? "12px 12px" : "8px 12px", borderRadius: 16,
+                style={{ display: "flex", alignItems: "center", gap: 8, padding: isNext ? "5px 10px" : "3px 10px", borderRadius: 14,
                   background: isNext ? "rgba(255,255,255,0.95)" : "rgba(255,255,255,0.7)", opacity: off ? 0.55 : 1,
                   boxShadow: isNext ? "0 6px 18px rgba(13,148,136,0.18), inset 0 0 0 1.5px rgba(13,148,136,0.45)" : "none" }}>
                 <button onClick={() => p && onOpenClient ? onOpenClient(p.id) : onOpenPlanning(selected)}
-                  style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 10, background: "none", border: "none", padding: 0, cursor: "pointer", fontFamily: "inherit", textAlign: "left" as const, minHeight: 40 }}>
+                  style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 10, background: "none", border: "none", padding: 0, cursor: "pointer", fontFamily: "inherit", textAlign: "left" as const, minHeight: 34 }}>
                   <span style={{ width: 4, alignSelf: "stretch", borderRadius: 2, background: off ? C.faint : C.teal, flexShrink: 0 }} />
                   <span style={{ width: 48, flexShrink: 0 }}>
-                    <span style={{ display: "block", fontSize: isNext ? 15 : 13, fontWeight: 800, color: C.tealDark }}>{e.allday ? "Journée" : hhmm(fromOdoo(e.start))}</span>
+                    <span style={{ display: "block", fontSize: isNext ? 14 : 13, fontWeight: 800, color: C.tealDark }}>{e.allday ? "Journée" : hhmm(fromOdoo(e.start))}</span>
                     {isNext && <span style={{ display: "block", fontSize: 9.5, fontWeight: 800, color: C.teal, textTransform: "uppercase" as const, letterSpacing: "0.04em" }}>Prochain</span>}
                   </span>
                   <span style={{ flex: 1, minWidth: 0 }}>
-                    <span style={{ display: "block", fontSize: isNext ? 15.5 : 13.5, fontWeight: 700, color: C.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" as const, textDecoration: off ? "line-through" : "none" }}>
+                    <span style={{ display: "block", fontSize: isNext ? 14.5 : 13.5, fontWeight: 700, color: C.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" as const, textDecoration: off ? "line-through" : "none" }}>
                       {p ? p.name : (e.allday && e.location) || e.name}
                     </span>
                     {(() => {
                       const et = ((e.categ_ids || []) as number[]).map(id => tags.get(id)).filter(Boolean) as { name: string; color?: string }[];
                       return (
                         <span style={{ display: "flex", alignItems: "center", gap: 5, minWidth: 0, overflow: "hidden", whiteSpace: "nowrap" as const }}>
-                          <span style={{ fontSize: 11.5, color: C.muted, overflow: "hidden", textOverflow: "ellipsis", flexShrink: 1 }}>
+                          <span style={{ fontSize: 11.5, color: C.muted, flexShrink: 0 }}>
                             {p ? (et.length ? p.city || "" : [p.city, e.name].filter(Boolean).join(" · ")) : e.location || ""}
                           </span>
                           {/* Étiquettes du RDV, couleur Odoo, en petit */}
                           {et.map(t => (
-                            <span key={t.name} style={{ flexShrink: 0, fontSize: 9.5, fontWeight: 700, lineHeight: "15px", padding: "0 6px", borderRadius: 999,
+                            <span key={t.name} title={t.name} style={{ flexShrink: 1, minWidth: 24, overflow: "hidden", textOverflow: "ellipsis", fontSize: 9.5, fontWeight: 700, lineHeight: "15px", padding: "0 6px", borderRadius: 999,
                               background: t.color ? `${t.color}2e` : "rgba(15,23,42,0.06)", color: t.color ? `color-mix(in srgb, ${t.color} 70%, #000)` : C.muted }}>{t.name}</span>
                           ))}
                         </span>
@@ -162,13 +162,13 @@ export default function AgendaGlass({ session, onOpenPlanning, onOpenClient, onO
                 </button>
                 {p && !off && addr && (
                   <a href={`https://maps.apple.com/?daddr=${encodeURIComponent(addr)}`} target="_blank" rel="noopener noreferrer" title="Itinéraire" aria-label={`Itinéraire vers ${p.name}`}
-                    style={{ ...GLASS_PILL, width: 40, height: 40, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", color: C.textSec, background: "rgba(255,255,255,0.85)" }}>
+                    style={{ ...GLASS_PILL, width: 32, height: 32, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", color: C.textSec, background: "rgba(255,255,255,0.85)" }}>
                     <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinejoin="round"><path d="M3 11l18-8-8 18-2-8-8-2z"/></svg>
                   </a>
                 )}
                 {p && !off && onOrder && (
                   <button onClick={() => onOrder(p.id)}
-                    style={{ height: 40, padding: "0 16px", flexShrink: 0, borderRadius: 999, border: "none", cursor: "pointer", fontFamily: "inherit", fontSize: 13.5, fontWeight: 800,
+                    style={{ height: 32, padding: "0 14px", flexShrink: 0, borderRadius: 999, border: "none", cursor: "pointer", fontFamily: "inherit", fontSize: 13, fontWeight: 800,
                       background: isNext ? C.teal : "rgba(13,148,136,0.12)", color: isNext ? "#fff" : C.tealDark, boxShadow: isNext ? "0 6px 14px rgba(13,148,136,0.3)" : "none" }}>
                     Commander
                   </button>
