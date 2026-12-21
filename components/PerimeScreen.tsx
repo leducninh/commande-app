@@ -218,7 +218,10 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
   // la valeur technique diffère d'une instance à l'autre.
   const perimeType = freeTypes.find(t => /p[ée]rim/i.test(t.label))?.value;
 
-  const shownResults = mode === "return" && !showArchived ? results.filter(p => p.active !== false) : results;
+  // Reprise : la liste d'articles (2e liste) est masquée pour l'instant
+  // (21/12/2026) — on ne reprend que depuis les lots livrés au client.
+  const HIDE_RETURN_LIST = true;
+  const shownResults = mode === "return" ? (HIDE_RETURN_LIST ? [] : !showArchived ? results.filter(p => p.active !== false) : results) : results;
   const repName = session.name || "Commercial";
   const locationLabel = perimes.rebutLocationName(repName);
 
@@ -293,6 +296,7 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
     // Reprise : produits arrêtés (archivés / plus en vente) compris — un périmé
     // peut être un article qui n'est plus au catalogue. Échange : vente seulement.
     const t = text.trim();
+    if (mode === "return" && HIDE_RETURN_LIST) { if (!stale()) { setResults([]); setSearching(false); } return; }
     const hasDigit = /\d/.test(t);
     const clean = async (rows: any[]) => (await saleOnly(session, rows.filter((p: any) => !perimes.isGermanFreebie(p)), (p: any) => p)).sort(byCode);
     const merge = (byCodeRows: any[], byNameRows: any[]) => {
@@ -739,9 +743,9 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
 
         {/* Filtre « Articles archivés » (non coché par défaut) — reprise seulement :
              l'échange ne propose que des articles en vente. */}
-        {(mode === "return" && results.length > 0) || shownResults.length > 0 ? (
+        {(mode === "return" && results.length > 0 && !HIDE_RETURN_LIST) || shownResults.length > 0 ? (
           <div style={{ display: "flex", alignItems: "center", gap: 10, margin: "0 2px 8px" }}>
-            {mode === "return" && results.length > 0 && (
+            {mode === "return" && results.length > 0 && !HIDE_RETURN_LIST && (
               <label style={{ display: "inline-flex", alignItems: "center", gap: 7, fontSize: 12.5, fontWeight: 600, color: C.textSec, cursor: "pointer" }}>
                 <input type="checkbox" checked={showArchived} onChange={e => setShowArchived(e.target.checked)} style={{ width: 16, height: 16, accentColor: C.teal, cursor: "pointer" }} />
                 Chercher dans les articles archivés également
@@ -851,6 +855,8 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
                       {facture && r.invoiceDate && <span style={{ color: C.muted }}>livré le {r.invoiceDate}</span>}
                       {facture && r.orderName && <span style={{ color: C.muted }}>· commande <OdooLink session={session} id={r.orderId} label={r.orderName} /></span>}
                       <span style={{ color: C.muted }}>· reprise {Math.round(bareme.taux * 100)} %{!facture && bareme.rsf > 0 ? ` (RSF ${(bareme.rsf * 100).toFixed(2).replace(/\.?0+$/, "")} %)` : ""}</span>
+                      {/* Maximum reprenable sur ce lot (livré − déjà repris) */}
+                      {typeof r.deliveredQty === "number" && <span style={{ fontWeight: 800, color: r.qty > r.deliveredQty ? C.red : C.textSec }}>· max {r.deliveredQty} reprenable{r.deliveredQty > 1 ? "s" : ""}</span>}
                       {!facture && <span style={{ color: C.muted }}>· saisis le n° de lot pour le prix réel</span>}
                     </div>
                   );
