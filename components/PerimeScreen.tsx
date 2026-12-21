@@ -77,6 +77,46 @@ async function saleOnly<T>(session: odoo.OdooSession, items: T[], productOf: (x:
   });
 }
 
+// Combinaison d'articles (2 au plus de chacun, dans la limite du stock) dont le
+// total est le plus proche du budget sans le dépasser ; à égalité, le moins
+// d'articles. Sac à dos 0/1 sur les montants (au centime ; pas plus grand
+// au-delà de 300 € pour rester rapide), décisions gardées par article.
+export function bestFill(pool: { p: any; price: number }[], budget: number, maxEach = 2): { p: any; price: number; qty: number }[] {
+  const cents = Math.floor(budget * 100 + 1e-6);
+  if (cents <= 0 || !pool.length) return [];
+  const unit = Math.max(1, Math.ceil(cents / 30000));
+  const cap = Math.floor(cents / unit);
+  const items: number[] = [];   // index dans pool, répété jusqu'à maxEach fois
+  pool.forEach((x, i) => {
+    const stock = x.p?.virtual_available == null ? maxEach : Math.floor(Number(x.p.virtual_available) || 0);
+    const n = Math.min(maxEach, stock, Math.floor(budget / x.price + 1e-9));
+    for (let k = 0; k < n; k++) items.push(i);
+  });
+  if (!items.length) return [];
+  // Poids arrondi au pas SUPÉRIEUR : la somme réelle ne dépasse jamais le budget.
+  const wOf = (idx: number) => Math.ceil(Math.round(pool[idx].price * 100) / unit);
+  const INF = 1 << 29;
+  const count = new Int32Array(cap + 1).fill(INF); count[0] = 0;
+  const words = Math.ceil((cap + 1) / 32);
+  const take = new Uint32Array(items.length * words);
+  items.forEach((idx, it) => {
+    const w = wOf(idx), base = it * words;
+    for (let c = cap; c >= w; c--) {
+      if (count[c - w] + 1 < count[c]) { count[c] = count[c - w] + 1; take[base + (c >>> 5)] |= 1 << (c & 31); }
+    }
+  });
+  let c = cap; while (c > 0 && count[c] >= INF) c--;
+  const out = new Map<number, number>();
+  for (let it = items.length - 1; it >= 0 && c > 0; it--) {
+    if (take[it * words + (c >>> 5)] & (1 << (c & 31))) {
+      const idx = items[it];
+      out.set(idx, (out.get(idx) || 0) + 1);
+      c -= wOf(idx);
+    }
+  }
+  return Array.from(out.entries()).map(([idx, qty]) => ({ ...pool[idx], qty }));
+}
+
 // Lots livrés : trouvés par le lot d'abord, puis par le code, puis par le nom.
 const MATCH_RANK: Record<string, number> = { lot: 0, code: 1, name: 2 };
 // Tri par code article (référence), numérique ; sans code en dernier.
@@ -415,29 +455,54 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
   // prix client tient dans le reliquat, le plus proche en premier (ex. il reste
   // 6 € → stick lèvres à 5,66 €). Un tap l'ajoute à l'échange.
   const [fillers, setFillers] = useState<any[]>([]);
+  // Tous les candidats (pas seulement les 8 affichés) : base de la « Proposition IA ».
+  const [fillerPool, setFillerPool] = useState<{ p: any; price: number }[]>([]);
   const remaining = adjustment > 0 ? adjustment : 0;
   useEffect(() => {
-    if (remaining < 1) { setFillers([]); return; }
+    if (remaining < 1) { setFillers([]); setFillerPool([]); return; }
     let cancelled = false;
     const t = setTimeout(async () => {
       let rows: any[] = [];
       try {
+        // Mêmes règles que la recherche de l'onglet Échange : actif, vendable,
+        // Type de produit « Produit vente » ; en stock, référence en 1….
+        const typeF = (await optionalProductFields(session).catch(() => [] as string[])).includes("x_type_de_produit_id");
         rows = await odoo.searchRead(session, "product.product",
           [["sale_ok", "=", true], ["active", "=", true], ["virtual_available", ">", 0], ["default_code", "=like", "1%"],
-           ["lst_price", ">", 0], ["lst_price", "<=", remaining * 1.6]],
-          ["id", "name", "default_code", "barcode", "lst_price", "product_tmpl_id", "virtual_available"], 300, "lst_price desc");
+           ["lst_price", ">", 0], ["lst_price", "<=", remaining * 1.6], ...(typeF ? [["x_type_de_produit_id.name", "ilike", "produit vente"]] : [])],
+          ["id", "name", "default_code", "barcode", "lst_price", "product_tmpl_id", "virtual_available", ...(typeF ? ["x_type_de_produit_id"] : [])], 400, "lst_price desc");
       } catch {
         try { rows = (await sync.getCachedProducts()).filter((p: any) => /^1/.test(String(p.default_code || "")) && (p.lst_price || 0) > 0 && (p.virtual_available || 0) > 0); }
         catch { rows = []; }
       }
       const priced = rows.map(p => ({ p, price: Math.round(applyPricelist(p.lst_price || 0, p.id, p.product_tmpl_id?.[0] || 0, priceItems as any, 1) * 100) / 100 }))
-        .filter(x => x.price > 0 && x.price <= remaining + 0.005 && !exchanges.some(e => e.product.id === x.p.id))
-        .sort((a, b) => b.price - a.price)
-        .slice(0, 8);
-      if (!cancelled) setFillers(priced);
+        .filter(x => x.price > 0 && x.price <= remaining + 0.005 && !exchanges.some(e => e.product.id === x.p.id)
+          && (x.p.x_type_de_produit_id === undefined || foldTxt(typeLabel(x.p)) === "produitvente"))
+        .sort((a, b) => b.price - a.price);
+      if (!cancelled) { setFillerPool(priced); setFillers(priced.slice(0, 8)); }
     }, 300);
     return () => { cancelled = true; clearTimeout(t); };
   }, [remaining, session]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // « Proposition IA » : ajoute d'un coup la combinaison d'articles (2 au plus de
+  // chaque) dont le total s'approche le plus du reliquat SANS le dépasser — à
+  // égalité, le moins d'articles possible. Sac à dos sur les centimes.
+  const proposeAI = () => {
+    const pick = bestFill(fillerPool, remaining);
+    if (!pick.length) { onToast("Aucune combinaison d'articles ne tient dans le reliquat", "info"); return; }
+    setMode("exchange");
+    setExchanges(prev => {
+      let next = [...prev];
+      for (const { p, price, qty } of pick) {
+        next = next.some(l => l.product.id === p.id)
+          ? next.map(l => l.product.id === p.id ? { ...l, qty: l.qty + qty } : l)
+          : [{ product: p, qty, unitPrice: price }, ...next];
+      }
+      return next;
+    });
+    const used = pick.reduce((s, x) => s + x.price * x.qty, 0);
+    onToast(`Proposition IA : ${pick.reduce((s, x) => s + x.qty, 0)} article(s) ajouté(s) — reste ${fmt(Math.max(0, Math.round((remaining - used) * 100) / 100))}`, "success");
+  };
 
   // Complète l'échange d'une reprise enregistrée plus tôt (« échanger plus tard »).
   const completeExchange = async () => {
@@ -897,10 +962,14 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
         )}
 
         {/* Reliquat : produits qui tiennent dans le montant restant */}
-        {remaining >= 1 && fillers.length > 0 && (
+        {mode === "exchange" && remaining >= 1 && fillers.length > 0 && (
           <div style={{ marginBottom: 12, padding: "10px 12px", borderRadius: 14, background: C.white, border: `1px solid ${C.border}` }}>
-            <div style={{ fontSize: 12.5, fontWeight: 800, color: C.text, marginBottom: 8 }}>
-              Il reste {fmt(remaining)} de reprise — à compléter avec :
+            <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 8 }}>
+              <span style={{ flex: 1, fontSize: 12.5, fontWeight: 800, color: C.text }}>Il reste {fmt(remaining)} de reprise — à compléter avec :</span>
+              <button onClick={proposeAI} title="Ajoute d'un coup les articles dont le total s'approche le plus du reliquat"
+                style={{ flexShrink: 0, height: 32, padding: "0 14px", borderRadius: 999, border: "none", background: C.teal, color: "#fff", fontSize: 12.5, fontWeight: 800, cursor: "pointer", fontFamily: "inherit" }}>
+                ✨ Proposition IA
+              </button>
             </div>
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap" as const }}>
               {fillers.map(({ p, price }) => (
