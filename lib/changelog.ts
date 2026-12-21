@@ -8,6 +8,7 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     date: "2026-12-21",
     items: [
+      "Retour périmés, avoir : chaque ligne est au prix repris (décote déjà appliquée) avec une remise à 0 % ; la décote reste écrite dans la description.",
       "Retour périmés, bouton Avoir : un avoir de moins de 50 € HT est validé automatiquement ; à partir de 50 € HT il reste en brouillon et un e-mail de demande de validation part à Sissi (s.giraud@drhauschka.fr), avec le client, le montant et les articles — tracé dans le chatter de l'avoir.",
       "Retour périmés : « Historique des périmés » devient un bouton à gauche de « Tous les clients » ; il ouvre une page à part (liste des reprises du client, total repris, détail des lignes) avec « ← Retour ».",
       "Retour périmés : la description de chaque ligne reprise indique la décote du barème en % (« … — lot A384843 [1010102] — décote 20 % »), dans le BC comme dans l'avoir.",

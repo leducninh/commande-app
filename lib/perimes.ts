@@ -1346,11 +1346,13 @@ async function submitRefund(session: odoo.OdooSession, input: RepriseInput): Pro
       invoice_origin: `Reprise périmés — ${input.repName}`,
       narration: [`Avoir reprise de périmés — ${input.repName}`,
         ...input.returns.map(r => `• ${r.product.name}${r.lot ? ` (lot ${r.lot})` : ""} × ${r.qty}`)].join("\n"),
-      invoice_line_ids: returnBals(input.returns).map(({ line: r, qty, price, discount }) => [0, 0, {
+      // Avoir : prix REPRIS directement (décote déjà appliquée), remise 0 % —
+      // la décote reste indiquée dans la description (21/12/2026).
+      invoice_line_ids: input.returns.map(r => [0, 0, {
         product_id: service?.id || r.product.id,
-        quantity: qty,
-        price_unit: price,
-        discount,
+        quantity: Math.abs(r.qty),
+        price_unit: r2(r.unitPrice),
+        discount: 0,
         name: repriseLineName(r),
       }]),
     });
