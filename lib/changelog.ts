@@ -8,6 +8,7 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     date: "2026-12-21",
     items: [
+      "Retour périmés : dans le BC créé dans Odoo, les produits d'échange sont au prix catalogue avec la remise du client dans la colonne Remise (ex. 18,82 € − 17 %), au lieu du prix client net avec remise 0. Le BC reste soldé à 0 €.",
       "Retour périmés : le BC de retour (ou l'ajout d'un échange à une reprise en attente) n'est créé que si l'écart entre la valeur reprise et l'échange est de 2 € au plus — sinon le bouton indique l'écart et reste bloqué (« Échanger plus tard » et « Avoir » restent possibles).",
       "Pastille réseau (En ligne / Hors ligne · données du … / Odoo injoignable) : au même endroit sur tous les écrans, en haut à droite, juste à gauche du bouton Déconnexion (accueil, saisie, Mes MEA, tableau de bord, préparation de RDV…). L'indicateur hors ligne du bas est retiré.",
       "Hors ligne, liste « Télécharger » : ligne « Automatique : … » (pas encore lancé / en cours / dernier passage terminé le …) et, pour chaque élément en échec, « erreur » en rouge avec la cause. Ouvrir la liste en ligne lance aussitôt le téléchargement automatique s'il reste des éléments à faire aujourd'hui.",

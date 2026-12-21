@@ -1079,14 +1079,16 @@ export function buildExchangeOrderPayload(opts: {
 }
 
 // ── BC toujours à 0 € : vrais prix + remises ──────────────────────────────────
-// Chaque ligne garde son vrai prix (prix payé pour la reprise, prix client pour
-// l'échange). Le taux de reprise est une remise sur la ligne reprise, et l'écart
+// Chaque ligne garde son vrai prix (prix payé pour la reprise, prix catalogue +
+// remise client pour l'échange). Le taux de reprise est une remise sur la ligne reprise, et l'écart
 // entre reprise et échange est absorbé par une remise SUPPLÉMENTAIRE sur le côté
 // le plus élevé : échange au-delà de la reprise → remise sur l'échange ; reprise
 // non utilisée → remise sur la reprise. Calculé avec l'arrondi d'Odoo (prix et
 // remise à 2 décimales, sous-total arrondi par ligne) pour tomber pile à 0.
 type Bal<T> = { line: T; qty: number; price: number; discount: number };
 const r2 = (n: number) => Math.round(n * 100) / 100;
+// 16,99 % (arrondi du prix client) → 17 % : la remise affichée est celle du tarif.
+const snapPct = (d: number) => Math.abs(d - Math.round(d)) < 0.05 ? Math.round(d) : d;
 const subtotal = (b: Bal<any>) => r2(b.qty * b.price * (1 - b.discount / 100));
 const sumOf = (bs: Bal<any>[]) => r2(bs.reduce((s, b) => s + subtotal(b), 0));
 
@@ -1102,7 +1104,15 @@ export function returnBals(returns: PerimeLine[]): Bal<PerimeLine>[] {
 
 export function balancedLines(returns: PerimeLine[], exchanges: ExchangeLine[]) {
   const ret: Bal<PerimeLine>[] = returnBals(returns);
-  const exc: Bal<ExchangeLine>[] = exchanges.map(e => ({ line: e, qty: e.qty, price: r2(e.unitPrice), discount: 0 }));
+  // Échange : PRIX CATALOGUE + remise du client dans la colonne Remise (ex.
+  // 15,62 € − 17 %), comme une commande normale — avant : prix client net,
+  // remise 0 (21/12/2026). Sans prix catalogue : prix client, remise 0.
+  const exc: Bal<ExchangeLine>[] = exchanges.map(e => {
+    const lst = r2(Number(e.product?.lst_price) || 0), net = r2(e.unitPrice);
+    return lst > 0 && lst >= net
+      ? { line: e, qty: e.qty, price: lst, discount: snapPct(r2((1 - net / lst) * 100)) }
+      : { line: e, qty: e.qty, price: net, discount: 0 };
+  });
 
   const R = sumOf(ret), E = sumOf(exc);
   if (R !== E) {
