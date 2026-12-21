@@ -8,7 +8,7 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     date: "2026-12-21",
     items: [
-      "Préparer le RDV / Mes MEA : les PLV, présentoirs, testeurs et éléments de kit de la variante sont affichés sous les produits (quantité, « Offert » ou prix), et repris sur le BDC Excel dans une section « PLV, présentoirs, testeurs » — les éléments payants sont ajoutés au total.",
+      "Préparer le RDV / Mes MEA : les PLV, présentoirs, testeurs et éléments de kit de la variante sont affichés sous les produits (quantité, « Offert » ou prix), et repris sur le BDC Excel dans une section « PLV, présentoirs, testeurs » — les éléments payants sont ajoutés au total. L'article de l'offre (référence 7…) n'y figure pas.",
       "Préparer le RDV / BDC Excel : les propositions MEA sont calculées sur la moyenne de 4 mois du client (achats des 24 derniers mois ÷ 6) au lieu de l'année N-1 — choix du palier et répartition entre produits. Nouvelle colonne « Moy. 4 mois » dans le tableau.",
     ],
   },

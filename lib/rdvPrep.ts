@@ -231,6 +231,8 @@ function proposeFor(base: CampaignBase, chosen: PrepVariant, n1Map: Map<number, 
     // PLV, présentoirs, testeurs… (hors produits de vente et séparateurs).
     if (!isSaleProduct(p)) {
       if (/^\s*[-–—]{3,}/.test(String(p.name || ""))) continue;
+      // Article 7… = l'offre elle-même (1re ligne du modèle de devis) : pas une PLV.
+      if (/^7/.test(String(p.default_code || "").trim())) continue;
       const cur = extraBy.get(pid) || { qty: 0, free: isKit(l) };
       if (!extraBy.has(pid)) extraOrder.push(pid);
       extraBy.set(pid, { qty: cur.qty + (Number(l.product_uom_qty) || 0), free: cur.free && isKit(l) });
