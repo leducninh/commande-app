@@ -3,6 +3,7 @@
 // la commande en grand avec ses échanges ; une réponse ou « Traité » la retire.
 import { useCallback, useEffect, useState } from "react";
 import * as odoo from "@/lib/odoo";
+import { trackFresh } from "@/lib/offlinePreload";
 import { loadPendingThreads, markDone, type PendingThread } from "@/lib/orderMessages";
 import { GLASS } from "@/components/glass";
 import { ListSkeleton } from "@/components/motion";
@@ -25,7 +26,7 @@ export default function OrderMessages({ session, onEdit }: { session: odoo.OdooS
   const [all, setAll] = useState(false);
 
   const load = useCallback(() => {
-    loadPendingThreads(session).then(t => { setThreads(t); setError(false); }).catch(() => { setThreads([]); setError(true); });
+    trackFresh("Messages", loadPendingThreads(session)).then(t => { setThreads(t); setError(false); }).catch(() => { setThreads([]); setError(true); });
   }, [session]);
   useEffect(() => { load(); }, [load]);
 

@@ -4,6 +4,7 @@
 // ouvre le planning complet sur ce jour-là.
 import { useEffect, useMemo, useState } from "react";
 import * as odoo from "@/lib/odoo";
+import { trackFresh } from "@/lib/offlinePreload";
 import { GLASS, GLASS_PILL } from "@/components/glass";
 import { eventOnDay, ALLDAY_FIELDS, linkedPartnerId, ODOO_COLORS } from "@/lib/calendar";
 
@@ -75,7 +76,7 @@ export default function AgendaGlass({ session, onOpenPlanning, onOpenClient, onO
         // sans ces champs s'ils n'existent pas sur l'instance.
         let rows: any[];
         try {
-          rows = await odoo.searchRead(session, "calendar.event", domain, [...BASE, "res_model", "res_id"], 600, "start asc");
+          rows = await trackFresh("Calendrier", odoo.searchRead(session, "calendar.event", domain, [...BASE, "res_model", "res_id"], 600, "start asc"));
         } catch (e) {
           if (odoo.isNetworkError(e)) throw e;
           rows = await odoo.searchRead(session, "calendar.event", domain, BASE, 600, "start asc");

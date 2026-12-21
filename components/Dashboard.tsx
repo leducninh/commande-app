@@ -7,6 +7,7 @@ import HomeButton from "@/components/HomeButton";
 import { useEffect, useState } from "react";
 import { CountUp, Sk } from "@/components/motion";
 import * as odoo from "@/lib/odoo";
+import { trackFresh } from "@/lib/offlinePreload";
 import { loadSalesStats, type SalesStats } from "@/lib/salesStats";
 import { loadMeaData, eligibleCount, type MeaData } from "@/lib/meaTracking";
 import TopFlop from "@/components/TopFlop";
@@ -72,7 +73,7 @@ export default function Dashboard({ session, onClose, onOpenClient, onToast }: {
   const [bestAll, setBestAll] = useState(false);
 
   useEffect(() => {
-    loadSalesStats(session).then(setSt)
+    trackFresh("Tableau de bord", loadSalesStats(session)).then(setSt)
       .catch(e => setError(odoo.isNetworkError(e) ? "Pas encore téléchargé pour le hors-ligne (pastille réseau › Télécharger)." : (e?.message || "Lecture impossible")));
     loadMeaData(session, getMineOnly()).then(setMea).catch(() => {});
   }, [session]);

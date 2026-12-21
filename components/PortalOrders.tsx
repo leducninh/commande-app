@@ -4,6 +4,7 @@
 // le panier (quantités, retraits, ajouts) puis réécrite et validée DC.
 import { useCallback, useEffect, useState } from "react";
 import * as odoo from "@/lib/odoo";
+import { trackFresh } from "@/lib/offlinePreload";
 import { loadPortalOrders, type PortalOrder } from "@/lib/portalOrders";
 import { runOrQueue } from "@/lib/offlineTasks";
 import { GLASS } from "@/components/glass";
@@ -26,7 +27,7 @@ export default function PortalOrders({ session, onToast, onComplete }: {
   const [all, setAll] = useState(false);
 
   const load = useCallback(() => {
-    loadPortalOrders(session).then(o => { setOrders(o); setError(false); }).catch(() => { setOrders([]); setError(true); });
+    trackFresh("Commandes portail", loadPortalOrders(session)).then(o => { setOrders(o); setError(false); }).catch(() => { setOrders([]); setError(true); });
   }, [session]);
   useEffect(() => { load(); }, [load]);
 

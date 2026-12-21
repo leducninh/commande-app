@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import HomeButton from "@/components/HomeButton";
 import { ListSkeleton } from "@/components/motion";
 import * as odoo from "@/lib/odoo";
+import { trackFresh } from "@/lib/offlinePreload";
 import { loadDocuments, markDocumentsSeen, documentsSeenAt, DocumentsUnavailable, type FlowDocument } from "@/lib/documents";
 
 const C = {
@@ -43,7 +44,7 @@ export default function DocumentsScreen({ session, onClose }: { session: odoo.Od
 
   const reload = useCallback(async () => {
     try {
-      const d = await loadDocuments(session);
+      const d = await trackFresh("Documents", loadDocuments(session));
       setDocs(d); setError("");
       const last = d.map(x => x.updatedOn || "").sort().pop() || null;
       markDocumentsSeen(last);

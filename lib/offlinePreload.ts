@@ -8,6 +8,7 @@ import type { SyncProgress } from "@/lib/sync";
 import { CLIENT_FIELDS } from "@/lib/sync";
 import { ALLDAY_FIELDS } from "@/lib/calendar";
 import { getMineOnly } from "@/lib/clients";
+import { cacheHits } from "@/lib/rpcCache";
 
 const toOdoo = (d: Date) => d.toISOString().slice(0, 19).replace("T", " ");
 const UPCOMING_DAYS = 14;   // préparation de RDV / historique des clients vus dans les 14 jours
@@ -51,6 +52,13 @@ function signalItem(id: string | null | undefined) {
 }
 function startItem(id: string) { _current = id; signalItem(id); }
 function endItems() { _current = null; signalItem(null); }
+// Une page qui charge ses données EN LIGNE (pas depuis la copie locale) met à
+// jour la date de son élément : la colonne « Dernière mise à jour » reflète
+// aussi les pages consultées, pas seulement les téléchargements.
+export function trackFresh<T>(id: string, p: Promise<T>): Promise<T> {
+  const h0 = cacheHits();
+  return p.then(v => { if (cacheHits() === h0) setItemTime(id); return v; });
+}
 const sameDay = (a: number, b: number) => new Date(a).toDateString() === new Date(b).toDateString();
 
 // « Effacer tous les téléchargements » : vide toutes les données hors ligne

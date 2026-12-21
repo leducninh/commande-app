@@ -8,6 +8,7 @@ import HomeButton from "@/components/HomeButton";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { TubeLoader } from "@/components/motion";
 import * as odoo from "@/lib/odoo";
+import { trackFresh } from "@/lib/offlinePreload";
 import { linkedPartnerId } from "@/lib/calendar";
 import { loadBatchBdc, pricelistDiscount } from "@/lib/rdvPrep";
 import { buildBdc, downloadBlob, loadBdcImages } from "@/lib/bdcExcel";
@@ -139,7 +140,7 @@ export default function MeaDashboard({ session, onClose, onOpenClient, onToast }
   const reloadVisits = useCallback(() => { loadNextVisits(session).then(setVisits); }, [session]);
   useEffect(() => {
     setData(null); setError(""); setIndirect(null); setGroups(null);
-    loadMeaData(session, mine)
+    trackFresh("Mes MEA", loadMeaData(session, mine))
       .then(d => {
         setData(d); setKey(k => d.campaigns.some(c => c.key === k && (showAll || c.active)) ? k : (d.campaigns.find(c => showAll || c.active) || d.campaigns[0])?.key || "");
       })

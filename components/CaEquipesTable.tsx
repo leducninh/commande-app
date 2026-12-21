@@ -3,6 +3,7 @@
 // du tableau de bord Odoo du même nom — calcul dans lib/caEquipes.
 import { Fragment, useEffect, useState } from "react";
 import * as odoo from "@/lib/odoo";
+import { trackFresh } from "@/lib/offlinePreload";
 import { loadCaEquipes, type CaEquipes, type CaRow } from "@/lib/caEquipes";
 import { Sk } from "@/components/motion";
 
@@ -22,7 +23,7 @@ export default function CaEquipesTable({ session }: { session: odoo.OdooSession 
   const [error, setError] = useState("");
   useEffect(() => {
     let alive = true;
-    loadCaEquipes(session).then(d => { if (alive) setData(d); })
+    trackFresh("CA équipes", loadCaEquipes(session)).then(d => { if (alive) setData(d); })
       .catch(e => { if (alive) setError(odoo.isNetworkError(e) ? "Pas encore téléchargé pour le hors-ligne (pastille réseau › Télécharger)." : String(e?.message || e)); });
     return () => { alive = false; };
   }, [session]);

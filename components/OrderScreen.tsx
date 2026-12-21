@@ -4,7 +4,8 @@ import HomeButton, { HOME_EVENT } from "@/components/HomeButton";
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import * as odoo from "@/lib/odoo";
 import { runOrQueue } from "@/lib/offlineTasks";
-import { forgetRecord } from "@/lib/rpcCache";
+import { forgetRecord, cacheHits } from "@/lib/rpcCache";
+import { setItemTime, trackFresh } from "@/lib/offlinePreload";
 import AppointmentModal from "@/components/AppointmentModal";
 import ClientNoteModal from "@/components/ClientNoteModal";
 import OfflineBar from "@/components/OfflineBar";
@@ -2403,7 +2404,7 @@ function HomeScreen({ session, onNewOrder, onOpenClient, onToast, initialDate }:
         const BASE_FIELDS = ["id", "name", "start", "stop", "categ_ids", ...ALLDAY_FIELDS, "location", "description", "x_studio_code_client_cli_calendar", "x_studio_annul", "active"];
         let rows: any[];
         try {
-          rows = await odoo.searchRead(session, "calendar.event", domain, [...BASE_FIELDS, "res_model", "res_id"], 600, "start asc");
+          rows = await trackFresh("Calendrier", odoo.searchRead(session, "calendar.event", domain, [...BASE_FIELDS, "res_model", "res_id"], 600, "start asc"));
         } catch (e) {
           if (odoo.isNetworkError(e)) throw e;
           rows = await odoo.searchRead(session, "calendar.event", domain, BASE_FIELDS, 600, "start asc");
@@ -4854,6 +4855,7 @@ function CatalogStep({ session, loyaltyPrograms, cart, onQtyChange, freeItems, o
       domain.push(["default_code", "ilike", q.trim()]);
     }
     const BASE_FIELDS = ["id", "name", "default_code", "barcode", "lst_price", "product_tmpl_id", "virtual_available", "sale_ok"];
+    const hits0 = cacheHits();   // catalogue lu en ligne → date « Dernière mise à jour »
     try {
       let p: any[];
       try {
@@ -4870,7 +4872,7 @@ function CatalogStep({ session, loyaltyPrograms, cart, onQtyChange, freeItems, o
       }
       // Produits en stock en premier, puis les autres
       p = byStock(p);
-      if (!q) { setAllProducts(p); void sync.cacheProducts(p).catch(() => {}); }
+      if (!q) { setAllProducts(p); void sync.cacheProducts(p).catch(() => {}); if (cacheHits() === hits0) setItemTime("catalogue"); }
       else { setProdLoading(false); return p; } // pour la recherche, retourner sans stocker
     } catch {
       // Réseau indisponible → on lit le catalogue préchargé en local (déjà

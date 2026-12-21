@@ -69,7 +69,10 @@ export async function recall(keys: { exact: string; loose: string }): Promise<{ 
 // Signale à l'interface qu'une page affiche des données en cache (bandeau
 // « données du … »). On garde la date la plus ANCIENNE servie depuis la coupure.
 let _oldest: number | null = null;
+let _hits = 0;   // nombre de réponses servies depuis la copie locale (cf. trackFresh)
+export function cacheHits() { return _hits; }
 export function markServedFromCache(at: number) {
+  _hits++;
   if (_oldest === null || at < _oldest) _oldest = at;
   if (typeof window !== "undefined") { try { window.dispatchEvent(new CustomEvent("odoo:cache-served", { detail: _oldest })); } catch {} }
 }

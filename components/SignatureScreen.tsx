@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import HomeButton from "@/components/HomeButton";
 import { ListSkeleton, Sk } from "@/components/motion";
 import * as odoo from "@/lib/odoo";
+import { trackFresh } from "@/lib/offlinePreload";
 import { runOrQueue } from "@/lib/offlineTasks";
 import { scopeDomain } from "@/lib/clients";
 import {
@@ -82,7 +83,7 @@ export default function SignatureScreen({ session, client, startNew = false, onC
   const toast = (m: string) => onToast?.(m);
 
   const reload = useCallback(async () => {
-    try { setReqs(await loadRequests(session, client?.id)); setError(""); }
+    try { setReqs(await (client?.id ? loadRequests(session, client.id) : trackFresh("Signatures", loadRequests(session)))); setError(""); }
     catch (e: any) { setError(odoo.isNetworkError(e) ? "Contrats : pas encore téléchargé pour le hors-ligne (pastille réseau › Télécharger)." : `Contrats indisponibles : ${errMsg(e)}`); }
   }, [session, client?.id]);
   useEffect(() => { void reload(); }, [reload]);
