@@ -114,7 +114,7 @@ export default function RdvPrepModal({ session, client, onClose: onCloseProp, on
       if (m) id = m.id;
     }
     const opt = id != null ? pc.options[id] : null;
-    return opt ? { ...pc, chosen: opt.chosen, reason: opt.reason, products: opt.products, free: opt.free } : pc;
+    return opt ? { ...pc, chosen: opt.chosen, reason: opt.reason, products: opt.products, free: opt.free, extras: opt.extras || [] } : pc;
   };
   // Variante (modèle de devis) de l'« Offre prévue » : choisie dans la liste, sinon
   // déduite de l'offre enregistrée (son modèle de devis).
@@ -306,6 +306,7 @@ export default function RdvPrepModal({ session, client, onClose: onCloseProp, on
                                 <th style={{ padding: "4px 6px" }}>PU remisé MEA</th>
                                 <th style={{ padding: "4px 6px" }} title="Livré sur toute l'année précédente (mouvements de stock terminés, retours déduits, hors gratuités)">Achats N-1 (année)</th>
                                 <th style={{ padding: "4px 6px" }}>Achats N (à date)</th>
+                                <th style={{ padding: "4px 6px" }} title="Base de la proposition : livré sur les 24 derniers mois ÷ 6 (moyenne sur 4 mois)">Moy. 4 mois</th>
                                 <th style={{ padding: "4px 6px", textAlign: "center" }}>Proposition</th>
                               </tr>
                             </thead>
@@ -327,6 +328,7 @@ export default function RdvPrepModal({ session, client, onClose: onCloseProp, on
                                     </td>
                                     <td style={{ padding: "6px", textAlign: "right", fontWeight: 700, color: p.n1 ? C.text : C.muted }}>{q(p.n1)}</td>
                                     <td style={{ padding: "6px", textAlign: "right", color: p.n < p.n1 ? C.orange : C.green }}>{q(p.n)}</td>
+                                    <td style={{ padding: "6px", textAlign: "right", fontWeight: 700, color: p.base4 ? C.tealDark : C.muted }}>{q(p.base4)}</td>
                                     <td style={{ padding: "6px" }}>
                                       <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 4 }}>
                                         <button onClick={() => setQty(pc, p.product.id, v - 1 < min ? 0 : v - 1)} style={stepBtn(C.redSoft, C.red)}>−</button>
@@ -342,7 +344,19 @@ export default function RdvPrepModal({ session, client, onClose: onCloseProp, on
                         </div>
                       )}
                       {pc.free.length > 0 && <div style={{ fontSize: 11.5, color: C.tealDark, marginTop: 8, fontWeight: 700 }}>Unités gratuites : {pc.free.map(f => `${f.qty} × ${f.name}`).join(" · ")}</div>}
-                      {pc.kit.length > 0 && <div style={{ fontSize: 11.5, color: C.muted, marginTop: 4 }}>Kit offert (hors BDC) : {pc.kit.map(k => k.name).join(" · ")}</div>}
+                      {/* PLV, présentoirs, testeurs… du modèle de devis (aussi sur le BDC Excel) */}
+                      {(pc.extras || []).length > 0 && (
+                        <div style={{ marginTop: 10, padding: "8px 10px", borderRadius: 10, background: C.bg }}>
+                          <div style={{ fontSize: 11, fontWeight: 800, color: C.muted, textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: 4 }}>PLV, présentoirs, testeurs</div>
+                          {pc.extras.map(e => (
+                            <div key={e.product.id} style={{ display: "flex", alignItems: "baseline", gap: 10, fontSize: 12.5, padding: "3px 0" }}>
+                              <span style={{ fontWeight: 800, color: C.tealDark, minWidth: 34, textAlign: "right" }}>{q(e.qty)} ×</span>
+                              <span style={{ flex: 1, minWidth: 0, color: C.text }}>{e.name} <span style={{ fontSize: 10.5, color: C.muted, fontFamily: "ui-monospace, monospace" }}>{e.code}</span></span>
+                              <span style={{ fontWeight: 700, color: e.free ? C.green : C.textSec, whiteSpace: "nowrap" }}>{e.free ? "Offert" : eur2(e.price)}</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
                       <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 10, flexWrap: "wrap" }}>
                         <span style={{ fontSize: 13, fontWeight: 800, color: C.text }}>{units} u. · {eur2(total)} HT remisé{data.discount ? ` (−${data.discount} %)` : ""}</span>
                         <span style={{ flex: 1 }} />

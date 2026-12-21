@@ -3,7 +3,8 @@
 // 2026 ») : code et libellé client, remise client, une ligne par produit mis en
 // avant (code, désignation, EAN, PU HT, PPC TTC, achats N-1, proposition
 // commerciale, 2 dates de livraison, total remisé), puis les unités gratuites
-// (produits de vente offerts). Pas de séparateurs, PLV ni éléments de kit. Les totaux restent des formules : le DC peut modifier les quantités.
+// (produits de vente offerts), puis les PLV / présentoirs / testeurs du modèle
+// (offerts ou payants). Pas de séparateurs. Les totaux restent des formules : le DC peut modifier les quantités.
 // Plusieurs clients → un onglet par client dans le même fichier.
 import type { PrepCampaign } from "@/lib/rdvPrep";
 import { asset } from "@/lib/appTarget";
@@ -170,11 +171,42 @@ export async function buildBdc(clients: BdcClient[], images?: BdcImages): Promis
       }
       r++;
     }
+    // PLV, présentoirs, testeurs… du modèle de devis (retours DC du 21/12/2026) :
+    // offerts (« Offert ») ou payants (PU HT × quantité, ajouté au total).
+    const extraTotals: string[] = [];
+    const extras = c.extras;
+    if (extras?.length) {
+      ws.getCell(`C${r}`).value = "PLV, présentoirs, testeurs";
+      ws.getCell(`C${r}`).font = { bold: true, color: { argb: TEAL } };
+      for (const [col, t] of [["E", "PU HT €"], ["H", "Quantité"], ["K", "Total HT €"]] as const) {
+        ws.getCell(`${col}${r}`).value = t; ws.getCell(`${col}${r}`).font = { bold: true, color: { argb: MUTED }, size: 9 };
+        ws.getCell(`${col}${r}`).alignment = { horizontal: "center" };
+      }
+      r++;
+      for (const e of extras) {
+        ws.getCell(`B${r}`).value = Number(e.code) || e.code;
+        ws.getCell(`C${r}`).value = e.name;
+        ws.getCell(`D${r}`).value = e.ean ? (Number(e.ean) || e.ean) : ""; ws.getCell(`D${r}`).numFmt = "0";
+        ws.getCell(`H${r}`).value = e.qty;
+        if (e.free) { ws.getCell(`E${r}`).value = "Offert"; ws.getCell(`K${r}`).value = 0; }
+        else { ws.getCell(`E${r}`).value = e.price; ws.getCell(`K${r}`).value = { formula: `E${r}*H${r}` } as any; extraTotals.push(`K${r}`); }
+        for (const col of ["B", "C", "D", "E", "H", "K"]) {
+          ws.getCell(`${col}${r}`).border = box;
+          ws.getCell(`${col}${r}`).alignment = { vertical: "middle", horizontal: col === "C" ? "left" : "center", wrapText: col === "C" };
+        }
+        if (!e.free) ws.getCell(`E${r}`).numFmt = EUR;
+        else ws.getCell(`E${r}`).font = { bold: true, color: { argb: "FF16A34A" } };
+        ws.getCell(`K${r}`).numFmt = EUR;
+        ws.getCell(`H${r}`).font = { bold: true, color: { argb: TEAL } };
+        r++;
+      }
+      r++;
+    }
     ws.mergeCells(`G${r}:J${r}`);
     ws.getCell(`G${r}`).value = `TOTAL REMISÉ ${c.campaign.key.toUpperCase()} HT €`;
     ws.getCell(`G${r}`).alignment = { horizontal: "right" };
     ws.getCell(`G${r}`).font = { bold: true };
-    ws.getCell(`K${r}`).value = { formula: `K${last + 1}` } as any;
+    ws.getCell(`K${r}`).value = { formula: [`K${last + 1}`, ...extraTotals].join("+") } as any;
     ws.getCell(`K${r}`).numFmt = EUR;
     ws.getCell(`K${r}`).font = { bold: true, color: { argb: TEAL } };
     ws.getCell(`K${r}`).border = box;
