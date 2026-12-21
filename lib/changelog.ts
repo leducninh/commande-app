@@ -8,7 +8,7 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     date: "2026-12-21",
     items: [
-      "Retour périmés : chaque ligne reprise affiche le maximum reprenable sur son lot (« max 5 reprenables », en rouge si la quantité saisie le dépasse). La liste d'articles sous les lots (et sa case « articles archivés ») est masquée pour l'instant : on reprend depuis les lots livrés au client.",
+      "Retour périmés : chaque ligne reprise affiche en rouge, à droite du bouton +, le maximum reprenable sur son lot (« (max 5 reprenables) »). La liste d'articles sous les lots (et sa case « articles archivés ») est masquée pour l'instant : on reprend depuis les lots livrés au client.",
       "Retour périmés : « Lots livrés à ce client » cherche maintenant dans les BL du client par n° de lot, puis par code article (si la saisie contient des chiffres), puis par nom d'article — taper 1010101 affiche tous les lots de cet article livrés au client (avant : n° de lot seulement).",
       "Retour périmés : libellé « Recherche par lot/code/nom : » à gauche de la recherche. Ordre des résultats : lots livrés d'abord, puis les articles dont le code contient la saisie (si elle contient des chiffres), puis ceux dont le nom la contient. La recherche part 300 ms après la dernière lettre (plus de résultats d'une saisie précédente qui écrasent les bons).",
       "Retour périmés : les lots livrés au client et la liste des articles ne montrent plus que les produits de vente (référence en 1… et Type de produit « Produit vente ») — plus de testeurs, PLV, cabine…",

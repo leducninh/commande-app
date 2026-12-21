@@ -812,6 +812,11 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
                         }))
                       : setExchanges(p => p.map((x, j) => j === i ? { ...x, qty: x.qty + 1 } : x))}
                       style={{ width: 34, height: 34, borderRadius: 8, background: C.white, border: `1px solid ${C.border}`, cursor: "pointer", fontSize: 16, fontWeight: 700, color: C.teal }}>+</button>
+                    {/* Maximum reprenable sur ce lot (livré − déjà repris) */}
+                    {mode === "return" && typeof (l as perimes.PerimeLine).deliveredQty === "number" && (() => {
+                      const m = (l as perimes.PerimeLine).deliveredQty!;
+                      return <span style={{ marginLeft: 4, fontSize: 12, fontWeight: 800, color: C.red, whiteSpace: "nowrap" as const }}>(max {m} reprenable{m > 1 ? "s" : ""})</span>;
+                    })()}
                   </div>
 
                   <input type="number" step="0.01" value={l.unitPrice}
@@ -855,8 +860,6 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
                       {facture && r.invoiceDate && <span style={{ color: C.muted }}>livré le {r.invoiceDate}</span>}
                       {facture && r.orderName && <span style={{ color: C.muted }}>· commande <OdooLink session={session} id={r.orderId} label={r.orderName} /></span>}
                       <span style={{ color: C.muted }}>· reprise {Math.round(bareme.taux * 100)} %{!facture && bareme.rsf > 0 ? ` (RSF ${(bareme.rsf * 100).toFixed(2).replace(/\.?0+$/, "")} %)` : ""}</span>
-                      {/* Maximum reprenable sur ce lot (livré − déjà repris) */}
-                      {typeof r.deliveredQty === "number" && <span style={{ fontWeight: 800, color: r.qty > r.deliveredQty ? C.red : C.textSec }}>· max {r.deliveredQty} reprenable{r.deliveredQty > 1 ? "s" : ""}</span>}
                       {!facture && <span style={{ color: C.muted }}>· saisis le n° de lot pour le prix réel</span>}
                     </div>
                   );
