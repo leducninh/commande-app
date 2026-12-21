@@ -674,7 +674,7 @@ function WeekPlanner({ monday, gridStart, day, events, startLocal, durationHours
     <div style={{ flex: "1 1 300px", minWidth: 0 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 8 }}>
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontSize: 12, fontWeight: 700, color: C.textSec }}>Mon planning</div>
+          <div style={{ fontSize: 12, fontWeight: 700, color: C.textSec }}>Mon calendrier</div>
           <div style={{ fontSize: 13, fontWeight: 800, color: C.text }}>{monthLabel}</div>
         </div>
         <div style={{ display: "flex", background: C.bg, borderRadius: 8, padding: 2 }}>

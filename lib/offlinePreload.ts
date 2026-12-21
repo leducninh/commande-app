@@ -32,7 +32,7 @@ export async function preloadOffline(session: odoo.OdooSession, onProgress?: (p:
   });
   // Agenda, planning, priorités de visite : tous les RDV de -12 à +4 mois
   // (filtrés localement ensuite, cf. recallRecords), + étiquettes.
-  add("Agenda", async () => {
+  add("Calendrier", async () => {
     const from = new Date(); from.setMonth(from.getMonth() - 12);
     const to = new Date(); to.setMonth(to.getMonth() + 4);
     const meta: any = await odoo.callMethod(session, "calendar.event", "fields_get", [], { attributes: ["type"] }).catch(() => ({}));

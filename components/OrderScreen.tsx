@@ -1672,7 +1672,7 @@ export default function OrderScreen({ session, onBack, onToast, desktop }: Props
           {/* Mène au planning (avant : doublon exact de « Nouvelle commande ») */}
           <button onClick={() => { setDone(null); setCart({}); setClient(null); setNote(""); setResumePrompt(null); setAppliedPromos({}); setPlanningDate(null); setStep("home"); }}
             style={{ display: "flex", alignItems: "center", gap: 8, padding: "14px 24px", background: C.bg, color: C.muted, border: `1px solid ${C.border}`, borderRadius: 12, fontSize: 15, cursor: "pointer", fontFamily: "inherit" }}>
-            <Icon name="calendar" size={16} /> Mon planning
+            <Icon name="calendar" size={16} /> Mon calendrier
           </button>
         </div>
       </div>
@@ -1811,7 +1811,7 @@ export default function OrderScreen({ session, onBack, onToast, desktop }: Props
         {step === "client" && (
           <button onClick={() => { setPlanningDate(null); setStep("home"); }}
             style={{ display: "flex", alignItems: "center", gap: 6, height: 36, padding: "0 14px", borderRadius: 10, background: C.bg, border: `1px solid ${C.border}`, cursor: "pointer", fontFamily: "inherit", fontSize: 13, fontWeight: 600, color: C.textSec }}>
-            <Icon name="calendar" size={15} /> Planning
+            <Icon name="calendar" size={15} /> Calendrier
           </button>
         )}
         {/* Rapport Périmés (tous clients + export Excel), accessible dès l'accueil */}
@@ -3447,7 +3447,7 @@ function ClientHub({ session, client, hasDraft, onPrep, onOrder, onHistory, onAp
     { key: "prep", icon: "list", title: "Préparer le RDV", subtitle: "CA, offres du cycle, propositions", primary: false, badge: false, onClick: onPrep },
     { key: "bon", icon: "wand", title: "Charger la commande", subtitle: hubOnline ? "PDF, Excel, Word, JPG, PNG, etc." : "Connexion requise", primary: false, badge: false, onClick: onImportBon, off: !hubOnline },
     { key: "history", icon: "clock", title: "Historique", subtitle: "Commandes passées", primary: false, badge: false, onClick: onHistory },
-    { key: "rdv", icon: "calendar", title: "Prendre un RDV", subtitle: "Agenda Odoo", primary: false, badge: false, onClick: onAppointment },
+    { key: "rdv", icon: "calendar", title: "Prendre un RDV", subtitle: "Calendrier Odoo", primary: false, badge: false, onClick: onAppointment },
     { key: "note", icon: "note", title: "Note client", subtitle: "Compte rendu, vocal ou écrit", primary: false, badge: false, onClick: onNote },
     { key: "perime", icon: "package", title: "Retour périmés", subtitle: "Reprise + échange", primary: false, badge: false, onClick: onPerime },
     { key: "sign", icon: "sign", title: "Contrats", subtitle: "Faire signer, suivre", primary: false, badge: false, onClick: onSign },

@@ -8,6 +8,7 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     date: "2026-12-21",
     items: [
+      "Accueil : le bloc Agenda ne garde que « Aujourd'hui » (RDV du jour, Commander, itinéraire) et le lien « Ouvrir le calendrier » — plus de grille semaine / mois. Partout dans l'app, « Agenda » et « Planning » deviennent « Calendrier » (Mon calendrier, Calendrier Odoo…).",
       "Retour périmés : dans l'onglet Périmés repris, le récapitulatif n'affiche plus que « Valeur des périmés repris (décote appliquée) » ; le détail (échange, remise, solde) et les boutons Créer le BC / Échanger plus tard / Avoir sont dans l'onglet Échange.",
       "Retour périmés : la zone « Il reste … de reprise — à compléter avec » n'apparaît plus que dans l'onglet Échange, et ne propose que des articles Produit vente. Nouveau bouton « ✨ Proposition IA » : ajoute d'un coup les articles (2 au plus de chacun, selon le stock) dont le total s'approche le plus du reliquat sans le dépasser — avec le moins d'articles possible.",
       "Retour périmés, onglet Échange : la recherche ne propose que les articles actifs, vendables (« Peut être vendu ») et de Type de produit « Produit vente ».",

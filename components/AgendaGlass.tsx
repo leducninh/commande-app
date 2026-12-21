@@ -29,11 +29,10 @@ export default function AgendaGlass({ session, onOpenPlanning, onOpenClient, onO
   onOpenClient?: (partnerId: number) => void;   // tap sur un RDV lié à un client → sa fiche
   onOrder?: (partnerId: number) => void;        // bouton « Commander » → catalogue du client
 }) {
-  const [view, setView] = useState<"week" | "month">(() => {
-    try { return localStorage.getItem("wms_agenda_view") === "month" ? "month" : "week"; } catch { return "week"; }
-  });
-  const [offset, setOffset] = useState(0);          // semaines ou mois
-  const [selected, setSelected] = useState(() => new Date());
+  // Semaine en cours chargée (pour aujourd'hui) ; plus de navigation.
+  const view = "week" as "week" | "month";
+  const offset = 0;
+  const [selected] = useState(() => new Date());
   const [events, setEvents] = useState<any[]>([]);
   const [state, setState] = useState<"loading" | "ok" | "offline">("loading");
   const [reloadKey, setReloadKey] = useState(0);
@@ -41,10 +40,7 @@ export default function AgendaGlass({ session, onOpenPlanning, onOpenClient, onO
   useEffect(() => { odoo.syncOutlookNow(session).then(changed => { if (changed) setReloadKey(k => k + 1); }); }, [session]);
   const today = new Date();
 
-  const chooseView = (v: "week" | "month") => {
-    setView(v); setOffset(0); setSelected(new Date());
-    try { localStorage.setItem("wms_agenda_view", v); } catch {}
-  };
+
 
   // Jours affichés : 7 (semaine) ou la grille complète du mois.
   const { days, monthRef } = useMemo(() => {
@@ -98,80 +94,23 @@ export default function AgendaGlass({ session, onOpenPlanning, onOpenClient, onO
   }, [session, days, reloadKey]);
 
   const cancelled = (e: any) => Boolean(e.x_studio_annul) || e.active === false;
-  const countOn = (d: Date) => events.filter(e => !cancelled(e) && eventOnDay(e, d)).length;
   const dayEvents = events.filter(e => eventOnDay(e, selected));
   // Prochain RDV du jour (en cours ou à venir, non annulé) : mis en avant.
   const nextId = sameDay(selected, today)
     ? dayEvents.find(e => !cancelled(e) && !e.allday && fromOdoo(e.stop || e.start).getTime() >= Date.now() - (e.stop ? 0 : 3600_000))?.id
     : undefined;
-  const label = view === "month"
-    ? monthRef.toLocaleDateString("fr-FR", { month: "long", year: "numeric" }).replace(/^./, c => c.toUpperCase())
-    : `${days[0].toLocaleDateString("fr-FR", { day: "numeric", month: "short" })} – ${days[6].toLocaleDateString("fr-FR", { day: "numeric", month: "short" })}`;
 
-  const navBtn: React.CSSProperties = { ...GLASS_PILL, width: 32, height: 32, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", color: C.textSec, padding: 0 };
 
   return (
     <div style={{ ...GLASS, padding: 18, display: "flex", flexDirection: "column" as const, minHeight: 0 }}>
-      {/* En-tête */}
-      <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 14, flexWrap: "wrap" as const }}>
-        <div style={{ flex: 1, minWidth: 120 }}>
-          <div style={{ fontSize: 17, fontWeight: 800, color: C.text }}>Agenda</div>
-          <div style={{ fontSize: 12, color: C.muted, fontWeight: 600 }}>{label}</div>
-        </div>
-        <div style={{ ...GLASS_PILL, display: "flex", padding: 3 }}>
-          {([["week", "Semaine"], ["month", "Mois"]] as const).map(([v, l]) => (
-            <button key={v} onClick={() => chooseView(v)}
-              style={{ height: 28, padding: "0 12px", borderRadius: 999, border: "none", cursor: "pointer", fontFamily: "inherit", fontSize: 12.5, fontWeight: 700,
-                background: view === v ? "rgba(255,255,255,0.95)" : "transparent", color: view === v ? C.tealDark : C.muted,
-                boxShadow: view === v ? "0 2px 8px rgba(15,23,42,0.1)" : "none" }}>
-              {l}
-            </button>
-          ))}
-        </div>
-        <button onClick={() => setOffset(o => o - 1)} style={navBtn} aria-label="Précédent">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6"><path d="M15 18l-6-6 6-6"/></svg>
-        </button>
-        <button onClick={() => setOffset(o => o + 1)} style={navBtn} aria-label="Suivant">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6"><path d="M9 18l6-6-6-6"/></svg>
-        </button>
-      </div>
-
-      {/* Jours */}
-      {view === "month" && (
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", marginBottom: 4 }}>
-          {DAYS.map((d, i) => <div key={i} style={{ textAlign: "center" as const, fontSize: 10.5, fontWeight: 700, color: C.faint }}>{d}</div>)}
-        </div>
-      )}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: view === "week" ? 6 : 2 }}>
-        {days.map(d => {
-          const n = countOn(d);
-          const isSel = sameDay(d, selected), isToday = sameDay(d, today);
-          const out = view === "month" && d.getMonth() !== monthRef.getMonth();
-          return (
-            <button key={d.toISOString()} onClick={() => { setSelected(d); onOpenPlanning(d); }}
-              style={{ display: "flex", flexDirection: "column" as const, alignItems: "center", gap: 3, padding: view === "week" ? "8px 0" : "5px 0", minHeight: 44,
-                border: "none", borderRadius: 14, cursor: "pointer", fontFamily: "inherit", opacity: out ? 0.35 : 1,
-                background: isSel ? C.teal : isToday ? "rgba(13,148,136,0.12)" : "transparent",
-                boxShadow: isSel ? "0 6px 16px rgba(13,148,136,0.35)" : "none" }}>
-              {view === "week" && <span style={{ fontSize: 10.5, fontWeight: 700, color: isSel ? "rgba(255,255,255,0.8)" : C.faint }}>{DAYS[(d.getDay() + 6) % 7]}</span>}
-              <span style={{ fontSize: view === "week" ? 17 : 13.5, fontWeight: 800, color: isSel ? "#fff" : isToday ? C.tealDark : C.text }}>{d.getDate()}</span>
-              {/* Points = nombre de RDV (3 max) */}
-              <span style={{ display: "flex", gap: 2, height: 5 }}>
-                {Array.from({ length: Math.min(n, 3) }).map((_, i) => (
-                  <span key={i} style={{ width: 5, height: 5, borderRadius: "50%", background: isSel ? "#fff" : C.teal }} />
-                ))}
-              </span>
-            </button>
-          );
-        })}
-      </div>
-
+      {/* Bloc réduit à « Aujourd'hui » + lien vers le Calendrier (21/12/2026) :
+           plus de grille semaine / mois sur l'accueil. */}
       {/* RDV du jour sélectionné */}
-      <div style={{ marginTop: 14, borderTop: "1px solid rgba(15,23,42,0.07)", paddingTop: 12, flex: 1, minHeight: 0 }}>
+      <div style={{ flex: 1, minHeight: 0 }}>
         <div style={{ fontSize: 12, fontWeight: 800, color: C.muted, marginBottom: 8, textTransform: "uppercase" as const, letterSpacing: "0.04em" }}>
           {sameDay(selected, today) ? "Aujourd'hui" : selected.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" })}
         </div>
-        {state === "offline" && <div style={{ fontSize: 13, color: C.muted }}>Agenda : pas encore téléchargé pour le hors-ligne (pastille réseau › Télécharger).</div>}
+        {state === "offline" && <div style={{ fontSize: 13, color: C.muted }}>Calendrier : pas encore téléchargé pour le hors-ligne (pastille réseau › Télécharger).</div>}
         {state !== "offline" && dayEvents.length === 0 && (
           <div style={{ fontSize: 13, color: C.faint }}>{state === "loading" ? "…" : "Rien de prévu."}</div>
         )}
@@ -223,7 +162,7 @@ export default function AgendaGlass({ session, onOpenPlanning, onOpenClient, onO
 
       <button onClick={() => onOpenPlanning(selected)}
         style={{ marginTop: 12, alignSelf: "flex-start", background: "none", border: "none", padding: "6px 0", cursor: "pointer", fontFamily: "inherit", fontSize: 13, fontWeight: 700, color: C.teal }}>
-        Ouvrir le planning ↗
+        Ouvrir le calendrier ↗
       </button>
     </div>
   );
