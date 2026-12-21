@@ -1,5 +1,5 @@
 "use client";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import * as odoo from "@/lib/odoo";
 import { optionalProductFields } from "@/lib/productFields";
 import { runOrQueue } from "@/lib/offlineTasks";
@@ -220,8 +220,20 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
   const repName = session.name || "Commercial";
   const locationLabel = perimes.rebutLocationName(repName);
 
+  // Saisie : recherche lancée 300 ms après la dernière lettre ; une réponse
+  // d'une saisie plus ancienne est ignorée (sinon elle pouvait écraser la bonne).
+  const seqRef = useRef(0);
+  const typeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const typeSearch = (text: string) => {
+    setQ(text);
+    if (typeTimer.current) clearTimeout(typeTimer.current);
+    if (text.trim().length < 2) { seqRef.current++; setResults([]); setLotHits([]); setLotNote(""); setSearching(false); return; }
+    typeTimer.current = setTimeout(() => { void search(text); }, 300);
+  };
   const search = async (text: string) => {
     setQ(text);
+    const my = ++seqRef.current;
+    const stale = () => my !== seqRef.current;
     if (text.trim().length < 2) { setResults([]); setLotHits([]); setLotNote(""); return; }
     setSearching(true);
     // En mode reprise, on cherche en parallèle par n° de lot livré à ce client :
@@ -231,6 +243,7 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
       perimes.searchDeliveredLots(session, family, text.trim())
         .then(async raw => {
           const hits = await saleOnly(session, raw.filter(h => !perimes.isGermanFreebie(h.product)), h => h.product);
+          if (stale()) return;
           setLotHits(hits);
           if (hits.length) return;
           // Aucun lot livré à ce client : ce lot existe-t-il seulement ?
@@ -253,6 +266,7 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
           } catch { setLotNote("Aucun lot livré à ce client ne correspond."); }
         })
         .catch(async e => {
+          if (stale()) return;
           if (!odoo.isNetworkError(e)) {
             setLotHits([]);
             setLotNote(`Recherche par lot refusée par Odoo : ${e?.message || "erreur inconnue"}`);
@@ -272,25 +286,38 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
           }
         });
     } else { setLotHits([]); setLotNote(""); }
+    // Articles : d'abord par CODE (si la saisie contient des chiffres), puis par
+    // NOM — chaque groupe trié par code, sans doublon (21/12/2026).
+    // Reprise : produits arrêtés (archivés / plus en vente) compris — un périmé
+    // peut être un article qui n'est plus au catalogue. Échange : vente seulement.
+    const t = text.trim();
+    const hasDigit = /\d/.test(t);
+    const clean = async (rows: any[]) => (await saleOnly(session, rows.filter((p: any) => !perimes.isGermanFreebie(p)), (p: any) => p)).sort(byCode);
+    const merge = (byCodeRows: any[], byNameRows: any[]) => {
+      const seen = new Set(byCodeRows.map(p => p.id));
+      return [...byCodeRows, ...byNameRows.filter(p => !seen.has(p.id))].slice(0, 60);
+    };
     try {
-      // Reprise : produits arrêtés (archivés / plus en vente) compris — un périmé
-      // peut être un article qui n'est plus au catalogue. Échange : vente seulement.
-      const t = text.trim();
       const typeF = (await optionalProductFields(session).catch(() => [] as string[])).includes("x_type_de_produit_id") ? ["x_type_de_produit_id"] : [];
-      const r = mode === "return"
-        ? await odoo.callMethod(session, "product.product", "search_read", [], {
-            domain: ["&", ["default_code", "=like", "1%"], "|", ["name", "ilike", t], ["default_code", "ilike", t]],
+      const read = (cond: any[]): Promise<any[]> => mode === "return"
+        ? odoo.callMethod(session, "product.product", "search_read", [], {
+            domain: ["&", ["default_code", "=like", "1%"], cond],
             fields: ["id", "name", "default_code", "lst_price", "product_tmpl_id", "active", ...typeF], limit: 120, order: "default_code",
             context: { active_test: false } })
-        : await odoo.searchRead(session, "product.product",
-            ["&", ["sale_ok", "=", true], "|", ["name", "ilike", t], ["default_code", "ilike", t]],
-            ["id", "name", "default_code", "lst_price", "product_tmpl_id"], 30, "name");
-      // Triés par code article (21/12/2026).
-      setResults((await saleOnly(session, r.filter((p: any) => !perimes.isGermanFreebie(p)), (p: any) => p)).sort(byCode).slice(0, 60));
+        : odoo.searchRead(session, "product.product", ["&", ["sale_ok", "=", true], cond],
+            ["id", "name", "default_code", "lst_price", "product_tmpl_id", ...typeF], 60, "default_code");
+      const [rc, rn] = await Promise.all([hasDigit ? read(["default_code", "ilike", t]) : Promise.resolve([]), read(["name", "ilike", t])]);
+      const res = merge(await clean(rc), await clean(rn));
+      if (!stale()) setResults(res);
     } catch {
-      try { setResults((await saleOnly(session, (await sync.searchCachedProducts(text.trim(), 60)).filter(p => !perimes.isGermanFreebie(p)), (p: any) => p)).sort(byCode)); }
-      catch { setResults([]); }
+      try {
+        const all = (await sync.searchCachedProducts(t, 120)) as any[];
+        const code = hasDigit ? all.filter(p => String(p.default_code || "").toLowerCase().includes(t.toLowerCase())) : [];
+        const res = merge(await clean(code), await clean(all));
+        if (!stale()) setResults(res);
+      } catch { if (!stale()) setResults([]); }
     }
+    if (stale()) return;
     setSearching(false);
   };
 
@@ -541,8 +568,9 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
           ))}
         </div>
 
-        {/* Recherche produit */}
-        <input value={q} onChange={e => search(e.target.value)}
+        {/* Recherche produit : lot, puis code (si chiffres), puis nom */}
+        <div style={{ fontSize: 12.5, fontWeight: 700, color: C.textSec, margin: "0 2px 6px" }}>Recherche par lot/code/nom :</div>
+        <input value={q} onChange={e => typeSearch(e.target.value)}
           placeholder={mode === "return" ? "N° de lot, nom ou référence produit…" : "Produit d'échange…"}
           style={{ width: "100%", boxSizing: "border-box" as const, padding: "12px 14px", border: `1.5px solid ${C.border}`, borderRadius: 12, fontSize: 15, fontFamily: "inherit", background: C.white, color: C.text, outline: "none", marginBottom: 8 }} />
 

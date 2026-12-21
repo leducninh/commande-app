@@ -8,6 +8,7 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     date: "2026-12-21",
     items: [
+      "Retour périmés : libellé « Recherche par lot/code/nom : » au-dessus de la recherche. Ordre des résultats : lots livrés d'abord, puis les articles dont le code contient la saisie (si elle contient des chiffres), puis ceux dont le nom la contient. La recherche part 300 ms après la dernière lettre (plus de résultats d'une saisie précédente qui écrasent les bons).",
       "Retour périmés : les lots livrés au client et la liste des articles ne montrent plus que les produits de vente (référence en 1… et Type de produit « Produit vente ») — plus de testeurs, PLV, cabine…",
       "Retour périmés : les lots livrés au client et la liste des articles sont triés par code article. Nouvelle case « Chercher dans les articles archivés également » (non cochée par défaut) ; le nombre d'articles de la liste est affiché en haut à droite (« 8 article(s) »).",
       "Préparer le RDV / Mes MEA : colonnes « Achats N-1 » et « Achats N » retirées du tableau et du BDC Excel — reste la « Moy. 4 mois » (base de la proposition) à l'écran.",
