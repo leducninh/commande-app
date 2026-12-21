@@ -429,7 +429,7 @@ const TYPE_CAT_PREFIX = "type:";
 // `also` : repli quand le type Odoo n'est pas renseigné — par la référence ou le
 // nom. Premier chiffre de la référence : 1 vente, 3 testeur, 5 échantillon,
 // 6 PLV, 7 offre MEA, 8 gratuité allemande.
-const PRODUCT_TYPE_GROUPS: { id: string; label: string; patterns: RegExp[]; also?: (p: any) => boolean }[] = [
+const PRODUCT_TYPE_GROUPS: { id: string; label: string; patterns: RegExp[]; also?: (p: any) => boolean; except?: (p: any) => boolean }[] = [
   // Testeurs : référence en 3 seulement. Pas de repli par le nom : les PLV
   // « Module-Conseil testeur », « Présentoir … + 4 testeurs » y tombaient.
   { id: "testeurs",    label: "Testeurs",     patterns: [],
@@ -439,7 +439,8 @@ const PRODUCT_TYPE_GROUPS: { id: string; label: string; patterns: RegExp[]; also
   { id: "travel",      label: "Travel size",  patterns: [/travel/i] },
   { id: "miniatures",  label: "Miniatures",   patterns: [/miniature/i] },
   // Sacs : ligne à part (Type de produit Odoo = « Sac ») — retiré d'Accessoires (21/12/2026).
-  { id: "accessoires", label: "Accessoires",  patterns: [/[ée]ponge/i, /accessoire/i] },
+  // Accessoires en 2… / 4… : déplacés dans Exclusif Institut › Accessoires.
+  { id: "accessoires", label: "Accessoires",  patterns: [/[ée]ponge/i, /accessoire/i], except: p => isInstitutCode(p) },
   { id: "sacs",        label: "Sacs",         patterns: [/\bsacs?\b/i] },
   { id: "plv",         label: "PLV",          patterns: [/\bplv\b/i, /pr[ée]sentoir/i, /publicit/i, /merchandising/i],
     also: p => /^6/.test(String(p.default_code || "").trim())
@@ -450,12 +451,21 @@ function productTypeLabel(product: any): string {
   return Array.isArray(v) ? String(v[1] || "") : "";
 }
 
-// Gamme « Cabine » (après Maquillage) : Type de produit Odoo = « Cabine » ET
-// « Peut être vendu » coché.
+// Gamme « Exclusif Institut » (après Maquillage), 2 sous-catégories (21/12/2026) :
+//  - Cabine : Type de produit Odoo = « Cabine » ET « Peut être vendu » coché ;
+//  - Accessoires : accessoires (Type de produit) dont la référence commence par 2 ou 4.
+const INSTITUT_CAT_ID = "__institut__";
 const CABINE_CAT_ID = "__cabine__";
+const INSTITUT_ACC_CAT_ID = "__institut_acc__";
+const isInstitutCode = (p: any) => /^[24]/.test(String(p?.default_code || "").trim());
 function isCabineProduct(product: any): boolean {
   return product?.sale_ok !== false && /cabine/i.test(productTypeLabel(product));
 }
+function isInstitutAccessory(product: any): boolean {
+  const label = productTypeLabel(product);
+  return isInstitutCode(product) && !!label && /[ée]ponge|accessoire/i.test(label);
+}
+const isInstitutProduct = (p: any) => isCabineProduct(p) || isInstitutAccessory(p);
 
 // Échantillons : jamais vendus, seulement offerts → seul le bouton cadeau est
 // proposé dans le catalogue (retours DC du 14/12/2026).
@@ -467,6 +477,7 @@ function matchesTypeGroup(product: any, groupId: string): boolean {
   const group = PRODUCT_TYPE_GROUPS.find(g => g.id === groupId);
   if (!group) return false;
   const label = productTypeLabel(product);
+  if (group.except?.(product)) return false;
   return (!!label && group.patterns.some(re => re.test(label))) || !!group.also?.(product);
 }
 
@@ -4872,8 +4883,12 @@ function CatalogStep({ session, loyaltyPrograms, cart, onQtyChange, freeItems, o
       // reste dans la gamme affichée.
       : activeCatId === VENTE_CAT_ID
         ? allProducts.filter(isVenteProduct)
+      : activeCatId === INSTITUT_CAT_ID
+        ? allProducts.filter(isInstitutProduct)
       : activeCatId === CABINE_CAT_ID
         ? allProducts.filter(isCabineProduct)
+      : activeCatId === INSTITUT_ACC_CAT_ID
+        ? allProducts.filter(isInstitutAccessory)
       : activeCatId?.startsWith(TYPE_CAT_PREFIX)
         ? allProducts.filter(p => matchesTypeGroup(p, activeCatId.slice(TYPE_CAT_PREFIX.length)))
       : activeCatId
@@ -5092,20 +5107,32 @@ function CatalogStep({ session, loyaltyPrograms, cart, onQtyChange, freeItems, o
           );
         })}
 
-        {/* Cabine : après Maquillage, dans les gammes */}
+        {/* Exclusif Institut : après Maquillage, dans les gammes, avec ses
+             sous-catégories Cabine et Accessoires (dépliées quand on y est). */}
         {(() => {
-          const count = allProducts.filter(p => isCabineProduct(p) && (!stockOnly || inStock(p))).length;
+          const visible = (f: (p: any) => boolean) => allProducts.filter(p => f(p) && (!stockOnly || inStock(p))).length;
+          const count = visible(isInstitutProduct);
           if (count === 0) return null;
-          const active = activeCatId === CABINE_CAT_ID;
+          const inside = [INSTITUT_CAT_ID, CABINE_CAT_ID, INSTITUT_ACC_CAT_ID].includes(activeCatId || "");
+          const row = (id: string, label: string, n: number, sub: boolean) => {
+            const active = activeCatId === id;
+            return (
+              <button key={id} onClick={() => setActiveCatId(id)}
+                style={{ width: "100%", padding: sub ? "5px 10px 5px 24px" : "6px 10px", background: active ? C.tealSoft : "transparent", border: "none", borderLeft: `3px solid ${active ? C.teal : "transparent"}`, cursor: "pointer", textAlign: "left" as const, fontFamily: "inherit", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, transition: "all 0.1s" }}>
+                <span style={{ display: "flex", alignItems: "center", gap: 6, fontSize: sub ? 11.5 : 12, fontWeight: active ? 700 : 400, color: active ? C.tealDark : C.textSec }}>
+                  {!sub && SHOW_PRODUCT_IMAGES && <span style={{ width: 34, height: 34, borderRadius: 9, background: "#fff", border: `1px solid ${active ? C.tealMid : C.border}`, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, fontSize: 14, fontWeight: 800, color: active ? C.teal : C.muted }}>E</span>}
+                  {label}
+                </span>
+                {n > 0 && <span style={{ fontSize: 10, fontWeight: 700, color: active ? C.teal : C.muted, background: active ? C.tealMid : C.bg, borderRadius: 5, padding: "1px 5px", flexShrink: 0 }}>{n}</span>}
+              </button>
+            );
+          };
           return (
-            <button onClick={() => setActiveCatId(CABINE_CAT_ID)}
-              style={{ width: "100%", padding: "6px 10px", background: active ? C.tealSoft : "transparent", border: "none", borderLeft: `3px solid ${active ? C.teal : "transparent"}`, cursor: "pointer", textAlign: "left" as const, fontFamily: "inherit", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, transition: "all 0.1s" }}>
-              <span style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, fontWeight: active ? 700 : 400, color: active ? C.tealDark : C.textSec }}>
-                {SHOW_PRODUCT_IMAGES && <span style={{ width: 34, height: 34, borderRadius: 9, background: "#fff", border: `1px solid ${active ? C.tealMid : C.border}`, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, fontSize: 14, fontWeight: 800, color: active ? C.teal : C.muted }}>C</span>}
-                Cabine
-              </span>
-              <span style={{ fontSize: 10, fontWeight: 700, color: active ? C.teal : C.muted, background: active ? C.tealMid : C.bg, borderRadius: 5, padding: "1px 5px", flexShrink: 0 }}>{count}</span>
-            </button>
+            <>
+              {row(INSTITUT_CAT_ID, "Exclusif Institut", count, false)}
+              {inside && row(CABINE_CAT_ID, "Cabine", visible(isCabineProduct), true)}
+              {inside && row(INSTITUT_ACC_CAT_ID, "Accessoires", visible(isInstitutAccessory), true)}
+            </>
           );
         })()}
 

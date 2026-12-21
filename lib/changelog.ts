@@ -8,6 +8,7 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     date: "2026-12-21",
     items: [
+      "Catalogue : la gamme « Cabine » devient « Exclusif Institut », avec 2 sous-catégories (affichées quand on l'ouvre) : Cabine (les articles de l'ancienne gamme Cabine) et Accessoires (les accessoires dont la référence commence par 2 ou 4, retirés de Type de produit › Accessoires).",
       "Catalogue, Type de produit : nouvelle ligne « Sacs » (articles dont le Type de produit Odoo est « Sac »), après Accessoires — les sacs ne sont plus mélangés aux accessoires.",
       "Préparer le RDV / Mes MEA : les PLV, présentoirs, testeurs et éléments de kit de la variante sont affichés sous les produits (quantité, « Offert » ou prix), et repris sur le BDC Excel dans une section « PLV, présentoirs, testeurs » — les éléments payants sont ajoutés au total. L'article de l'offre (référence 7…) n'y figure pas.",
       "Préparer le RDV / BDC Excel : les propositions MEA sont calculées sur la moyenne de 4 mois du client (achats des 24 derniers mois ÷ 6) au lieu de l'année N-1 — choix du palier et répartition entre produits. Nouvelle colonne « Moy. 4 mois » dans le tableau.",
