@@ -707,12 +707,18 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
 
         {/* Filtre « Articles archivés » (non coché par défaut) — reprise seulement :
              l'échange ne propose que des articles en vente. */}
-        {mode === "return" && results.length > 0 && (
-          <label style={{ display: "inline-flex", alignItems: "center", gap: 7, margin: "0 2px 8px", fontSize: 12.5, fontWeight: 600, color: C.textSec, cursor: "pointer" }}>
-            <input type="checkbox" checked={showArchived} onChange={e => setShowArchived(e.target.checked)} style={{ width: 16, height: 16, accentColor: C.teal, cursor: "pointer" }} />
-            Articles archivés{results.some(p => p.active === false) ? ` (${results.filter(p => p.active === false).length})` : ""}
-          </label>
-        )}
+        {(mode === "return" && results.length > 0) || shownResults.length > 0 ? (
+          <div style={{ display: "flex", alignItems: "center", gap: 10, margin: "0 2px 8px" }}>
+            {mode === "return" && results.length > 0 && (
+              <label style={{ display: "inline-flex", alignItems: "center", gap: 7, fontSize: 12.5, fontWeight: 600, color: C.textSec, cursor: "pointer" }}>
+                <input type="checkbox" checked={showArchived} onChange={e => setShowArchived(e.target.checked)} style={{ width: 16, height: 16, accentColor: C.teal, cursor: "pointer" }} />
+                Chercher dans les articles archivés également
+              </label>
+            )}
+            <span style={{ flex: 1 }} />
+            <span style={{ fontSize: 12, fontWeight: 700, color: C.muted, whiteSpace: "nowrap" as const }}>{shownResults.length} article(s)</span>
+          </div>
+        ) : null}
         {shownResults.length > 0 && (
           <div style={{ display: "flex", flexDirection: "column" as const, gap: 5, marginBottom: 14, maxHeight: 220, overflowY: "auto" as const }}>
             {shownResults.map(p => (
