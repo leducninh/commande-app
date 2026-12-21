@@ -266,7 +266,7 @@ export async function cacheClientLots(
      ["state", "=", "done"],
      ["lot_id", "!=", false]]);
   if (!mls.length) { await db.kvSet(db.STORES.favorites, `lots-${clientId}`, []); return 0; }
-  const returned = await alreadyReturned(session, family, "");
+  const returned = await alreadyReturned(session, family, Array.from(new Set(mls.map(r => r.lot_id?.[0]).filter(Boolean))) as number[]);
   const hits = await buildLotHits(session, mls, LOTS_LIMIT, returned);
   await db.kvSet(db.STORES.favorites, `lots-${clientId}`, hits);
   return hits.length;
@@ -276,7 +276,17 @@ export async function searchCachedLots(clientId: number, query: string): Promise
   const all = (await db.kvGet<LotHit[]>(db.STORES.favorites, `lots-${clientId}`)) || [];
   const q = normalizeLot(query);
   if (!q) return [];
-  return all.filter(h => normalizeLot(h.lot).includes(q));
+  // Comme en ligne : lot, puis code (si chiffres), puis nom de l'article.
+  const t = query.trim().toLowerCase();
+  const hasDigit = /\d/.test(t);
+  const out: LotHit[] = [];
+  for (const h of all) {
+    const match = normalizeLot(h.lot).includes(q) ? "lot"
+      : hasDigit && String(h.product?.default_code || "").toLowerCase().includes(t) ? "code"
+      : String(h.product?.name || "").toLowerCase().includes(t) ? "name" : null;
+    if (match) out.push({ ...h, match });
+  }
+  return out;
 }
 
 // ── Périmètre client ─────────────────────────────────────────────────────────
@@ -320,6 +330,7 @@ export interface LotHit {
   date: string;
   orderName: string;
   orderId?: number;
+  match?: "lot" | "code" | "name";   // trouvé par le n° de lot, le code ou le nom de l'article
 }
 
 export async function searchDeliveredLots(
@@ -337,15 +348,27 @@ export async function searchDeliveredLots(
   // picking_type_id.code = outgoing : SANS ce filtre, nos propres transferts de
   // rebut — qui portent le même client et le même lot — ressortaient comme des
   // livraisons, avec un prix inconnu et une quantité livrée gonflée.
-  const mls = await readMoveLines(session,
-    [["picking_id.partner_id", "child_of", family],
-     ["picking_id.picking_type_id.code", "=", "outgoing"],
-     ["state", "=", "done"],
-     ["lot_id", "!=", false],
-     ["lot_id.name", "ilike", q]]);
+  const base = [["picking_id.partner_id", "child_of", family],
+    ["picking_id.picking_type_id.code", "=", "outgoing"],
+    ["state", "=", "done"],
+    ["lot_id", "!=", false]];
+  // Recherche dans les BL du client : par n° de LOT, puis par CODE article (si
+  // la saisie contient des chiffres), puis par NOM d'article (21/12/2026).
+  const hasDigit = /\d/.test(q);
+  const [byLot, byCode, byName] = await Promise.all([
+    readMoveLines(session, [...base, ["lot_id.name", "ilike", q]]),
+    hasDigit ? readMoveLines(session, [...base, ["product_id.default_code", "ilike", q]]) : Promise.resolve([] as any[]),
+    readMoveLines(session, [...base, ["product_id.name", "ilike", q]]),
+  ]);
+  const seenMl = new Set<number>();
+  const mls: any[] = [];
+  for (const [rows, match] of [[byLot, "lot"], [byCode, "code"], [byName, "name"]] as const)
+    for (const r of rows) if (!seenMl.has(r.id)) { seenMl.add(r.id); mls.push({ ...r, _match: match }); }
   if (!mls.length) return [];
-  const returned = await alreadyReturned(session, family, q);
-  return buildLotHits(session, mls, limit, returned);
+  const lotIds = Array.from(new Set(mls.map(r => r.lot_id?.[0]).filter(Boolean))) as number[];
+  const returned = await alreadyReturned(session, family, lotIds);
+  // Recherche par article : un même produit peut avoir beaucoup de lots livrés.
+  return buildLotHits(session, mls, byCode.length || byName.length ? Math.max(limit, 80) : limit, returned);
 }
 
 // Où ce lot a-t-il été livré, tous clients confondus ? Sert au diagnostic quand
@@ -460,16 +483,16 @@ async function readMoveLines(session: odoo.OdooSession, domain: any[]): Promise<
 async function alreadyReturned(
   session: odoo.OdooSession,
   family: number[],
-  lotQuery: string,
+  lotIds: number[],
 ): Promise<Map<string, number>> {
   const out = new Map<string, number>();
+  if (!lotIds.length) return out;
   try {
     const rows = await readMoveLines(session,
       [["picking_id.partner_id", "child_of", family],
        ["picking_id.picking_type_id.code", "=", "incoming"],
        ["state", "=", "done"],
-       ["lot_id", "!=", false],
-       ["lot_id.name", "ilike", lotQuery]]);
+       ["lot_id", "in", lotIds]]);
     for (const r of rows) {
       const pid = r.product_id?.[0];
       const lot = String(r.lot_id?.[1] || "");
@@ -532,6 +555,7 @@ async function buildLotHits(
         date: String(r.date || "").slice(0, 10),
         orderName: p?.orderName || "",
         orderId: p?.orderId,
+        match: r._match,
       } as LotHit;
     })
     .filter((x): x is LotHit => x !== null);

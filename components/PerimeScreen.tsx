@@ -77,6 +77,8 @@ async function saleOnly<T>(session: odoo.OdooSession, items: T[], productOf: (x:
   });
 }
 
+// Lots livrés : trouvés par le lot d'abord, puis par le code, puis par le nom.
+const MATCH_RANK: Record<string, number> = { lot: 0, code: 1, name: 2 };
 // Tri par code article (référence), numérique ; sans code en dernier.
 const byCode = (a: any, b: any) => {
   const x = String(a?.default_code || "").trim(), y = String(b?.default_code || "").trim();
@@ -702,7 +704,7 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
               Lots livrés à ce client
             </div>
             <div style={{ display: "flex", flexDirection: "column" as const, gap: 5, maxHeight: 200, overflowY: "auto" as const }}>
-              {[...lotHits].sort((a, b) => byCode(a.product, b.product)).map(h => (
+              {[...lotHits].sort((a, b) => MATCH_RANK[a.match || "lot"] - MATCH_RANK[b.match || "lot"] || byCode(a.product, b.product) || a.lot.localeCompare(b.lot)).map(h => (
                 <button key={`${h.product.id}-${h.lot}`} onClick={() => addFromLot(h)}
                   style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", background: C.greenSoft, border: `1px solid ${C.green}44`, borderRadius: 10, cursor: "pointer", fontFamily: "inherit", textAlign: "left" as const }}>
                   <div style={{ flex: 1, minWidth: 0 }}>

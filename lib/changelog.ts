@@ -8,6 +8,7 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     date: "2026-12-21",
     items: [
+      "Retour périmés : « Lots livrés à ce client » cherche maintenant dans les BL du client par n° de lot, puis par code article (si la saisie contient des chiffres), puis par nom d'article — taper 1010101 affiche tous les lots de cet article livrés au client (avant : n° de lot seulement).",
       "Retour périmés : libellé « Recherche par lot/code/nom : » à gauche de la recherche. Ordre des résultats : lots livrés d'abord, puis les articles dont le code contient la saisie (si elle contient des chiffres), puis ceux dont le nom la contient. La recherche part 300 ms après la dernière lettre (plus de résultats d'une saisie précédente qui écrasent les bons).",
       "Retour périmés : les lots livrés au client et la liste des articles ne montrent plus que les produits de vente (référence en 1… et Type de produit « Produit vente ») — plus de testeurs, PLV, cabine…",
       "Retour périmés : les lots livrés au client et la liste des articles sont triés par code article. Nouvelle case « Chercher dans les articles archivés également » (non cochée par défaut) ; le nombre d'articles de la liste est affiché en haut à droite (« 8 article(s) »).",
