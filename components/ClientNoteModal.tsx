@@ -149,13 +149,19 @@ export default function ClientNoteModal({ session, client, onClose: onCloseProp,
       try {
         await sync.prependHtmlField(session, "res.partner", client.id, sync.CLIENT_NOTES_FIELD, html);
         onToast("Note ajoutée aux Notes DC de la fiche client", "success");
+        // Fenêtre gardée ouverte : notes relues dans Odoo (regroupement du jour compris).
+        odoo.searchRead(session, "res.partner", [["id", "=", client.id]], [sync.CLIENT_NOTES_FIELD], 1)
+          .then(rows => setPastNotes(String(rows[0]?.[sync.CLIENT_NOTES_FIELD] || "").trim()))
+          .catch(() => setPastNotes(p => sync.mergeDatedNote(p, html)));
       } catch (e: any) {
         if (!odoo.isNetworkError(e)) throw e;   // champ absent, droits… : on l'affiche
         // Hors ligne → mise en file, ajoutée au retour du réseau.
         await sync.queueClientNote(client.id, client.name || "client", html);
+        setPastNotes(p => sync.mergeDatedNote(p, html));
         onToast("Note enregistrée hors ligne — sera envoyée au retour du réseau", "info");
       }
-      onClose();
+      // On reste sur la fenêtre, prête pour une autre note (21/12/2026).
+      setText(""); baseTextRef.current = "";
     } catch (e: any) {
       setError(e.message || "Erreur lors de l'enregistrement");
     }
@@ -238,7 +244,7 @@ export default function ClientNoteModal({ session, client, onClose: onCloseProp,
 
         <div style={{ padding: "16px 24px 22px", display: "flex", gap: 10, flexShrink: 0 }}>
           <button type="button" onClick={onClose} style={{ flex: 1, padding: "12px", background: C.bg, color: C.textSec, border: `1px solid ${C.border}`, borderRadius: 12, fontSize: 14, fontWeight: 600, cursor: "pointer", fontFamily: "inherit" }}>
-            Annuler
+            Fermer
           </button>
           <button type="button" onClick={handleSave} disabled={saving} style={{ flex: 1, padding: "12px", background: saving ? C.muted : C.teal, color: "#fff", border: "none", borderRadius: 12, fontSize: 14, fontWeight: 700, cursor: saving ? "default" : "pointer", fontFamily: "inherit" }}>
             {saving ? "Enregistrement…" : "Enregistrer"}

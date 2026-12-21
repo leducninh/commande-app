@@ -484,8 +484,24 @@ export const CLIENT_NOTES_FIELD = "x_studio_notes_dc_";
 export async function prependHtmlField(session: odoo.OdooSession, model: string, id: number, field: string, html: string): Promise<void> {
   const rows = await odoo.searchRead(session, model, [["id", "=", id]], [field], 1);
   const current = String(rows[0]?.[field] || "");
+  await odoo.write(session, model, [id], { [field]: mergeDatedNote(current, html) });
+}
+
+// Notes DC : une note commence par sa date (« <p><strong><mark>21/12/2026</mark>
+// </strong><br/> … »). Si la note la plus récente du champ porte DÉJÀ cette date,
+// le nouveau texte est ajouté sous ce même en-tête (notes du jour regroupées,
+// la plus récente en premier) ; sinon la note est ajoutée en tête. Tolérant à la
+// réécriture du HTML par Odoo (espaces, <br>, attributs).
+export function mergeDatedNote(current: string, html: string): string {
   const empty = !current.replace(/<[^>]*>/g, "").trim();
-  await odoo.write(session, model, [id], { [field]: empty ? html : html + current });
+  if (empty) return html;
+  const m = /^<p><strong><mark[^>]*>([^<]+)<\/mark><\/strong><br\/>([\s\S]*)<\/p>$/.exec(html.trim());
+  if (m) {
+    const date = m[1].trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const head = new RegExp(`^\\s*<p[^>]*>\\s*<strong[^>]*>\\s*<mark[^>]*>\\s*${date}\\s*</mark>\\s*</strong>\\s*<br\\s*/?>`, "i").exec(current);
+    if (head) return current.slice(0, head[0].length) + m[2] + "<br/>" + current.slice(head[0].length);
+  }
+  return html + current;
 }
 
 // Enfile une note DC (ajout en tête du champ Notes DC de la fiche client).

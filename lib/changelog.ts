@@ -8,6 +8,7 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     date: "2026-12-21",
     items: [
+      "Note client : « Annuler » devient « Fermer » ; « Enregistrer » ne ferme plus la fenêtre — les notes affichées sont rafraîchies et la zone de saisie vidée pour une autre note. Plusieurs notes le même jour sont regroupées sous une seule date (la plus récente en premier).",
       "Note client : chaque note est datée automatiquement, la date seule en gras et surlignée en jaune (plus de nom ni d'heure).",
       "Calendrier, fiche d'un rendez-vous : nouveau bouton « Supprimer » (après confirmation) — le RDV est supprimé d'Odoo et d'Outlook. Hors ligne, la suppression part au retour du réseau. « Annuler le RDV » reste là pour garder une trace.",
       "Accueil, Aujourd'hui : les étiquettes Odoo du RDV (Visite commerciale, Animation…) s'affichent en petit, avec leur couleur du calendrier Odoo ; la ville n'est jamais coupée (l'étiquette l'est si besoin) ; lignes de RDV moins hautes.",
