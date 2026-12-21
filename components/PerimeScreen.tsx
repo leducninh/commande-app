@@ -569,10 +569,12 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
         </div>
 
         {/* Recherche produit : lot, puis code (si chiffres), puis nom */}
-        <div style={{ fontSize: 12.5, fontWeight: 700, color: C.textSec, margin: "0 2px 6px" }}>Recherche par lot/code/nom :</div>
-        <input value={q} onChange={e => typeSearch(e.target.value)}
-          placeholder={mode === "return" ? "N° de lot, nom ou référence produit…" : "Produit d'échange…"}
-          style={{ width: "100%", boxSizing: "border-box" as const, padding: "12px 14px", border: `1.5px solid ${C.border}`, borderRadius: 12, fontSize: 15, fontFamily: "inherit", background: C.white, color: C.text, outline: "none", marginBottom: 8 }} />
+        <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 8 }}>
+          <span style={{ fontSize: 12.5, fontWeight: 700, color: C.textSec, whiteSpace: "nowrap" as const }}>Recherche par lot/code/nom :</span>
+          <input value={q} onChange={e => typeSearch(e.target.value)}
+            placeholder={mode === "return" ? "N° de lot, nom ou référence produit…" : "Produit d'échange…"}
+            style={{ flex: 1, minWidth: 0, boxSizing: "border-box" as const, padding: "12px 14px", border: `1.5px solid ${C.border}`, borderRadius: 12, fontSize: 15, fontFamily: "inherit", background: C.white, color: C.text, outline: "none" }} />
+        </div>
 
         {searching && <div style={{ fontSize: 12, color: C.muted, padding: "4px 2px" }}>Recherche…</div>}
 
