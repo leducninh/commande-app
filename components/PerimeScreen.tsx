@@ -261,7 +261,7 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
               const exists = await perimes.lotExistsAnywhere(session, text.trim());
               setLotNote(exists
                 ? "Ce lot existe dans Odoo mais n'apparaît sur aucune livraison validée."
-                : "Aucun lot ne correspond dans Odoo.");
+                : "Aucun article trouvé dans les BL de ce client");
             }
           } catch { setLotNote("Aucun lot livré à ce client ne correspond."); }
         })
