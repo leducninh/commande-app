@@ -125,6 +125,12 @@ export async function kvGetUpdatedAt(store: string, key: string): Promise<number
   return rec ? (rec as any).updatedAt : undefined;
 }
 
+// Vide un store (réinitialisation du mode hors ligne).
+export async function clearStore(store: string): Promise<void> {
+  const db = await openDB();
+  await reqToPromise(tx(db, store, "readwrite").clear());
+}
+
 // ---- File de synchro des commandes hors ligne ----
 
 export type QueuedOrderStatus = "pending" | "syncing" | "synced" | "error";

@@ -38,8 +38,31 @@ export function getItemTimes(): Record<string, number> {
 }
 export function setItemTime(id: string, at = Date.now()) {
   try { localStorage.setItem(TIMES_KEY, JSON.stringify({ ...getItemTimes(), [id]: at })); } catch {}
+  if (_current === id) _current = null;
+  signalItem(null);
 }
+// Élément en cours de téléchargement (auto ou manuel) : la liste « Télécharger »
+// se met à jour en direct (événement « offline:item »).
+let _current: string | null = null;
+export function currentItem() { return _current; }
+function signalItem(id: string | null | undefined) {
+  if (id !== undefined && id !== null) _current = id;
+  if (typeof window !== "undefined") { try { window.dispatchEvent(new CustomEvent("offline:item", { detail: _current })); } catch {} }
+}
+function startItem(id: string) { _current = id; signalItem(id); }
+function endItems() { _current = null; signalItem(null); }
 const sameDay = (a: number, b: number) => new Date(a).toDateString() === new Date(b).toDateString();
+
+// « Effacer tous les téléchargements » : vide toutes les données hors ligne
+// (catalogue, clients, tarifs, images, lots, cache des pages…) et leurs dates.
+// La FILE D'ENVOI (commandes, notes, RDV… pas encore envoyés) est CONSERVÉE.
+export async function clearOfflineData(): Promise<void> {
+  const db = await import("@/lib/localdb");
+  for (const st of [db.STORES.products, db.STORES.clients, db.STORES.pricelist, db.STORES.images, db.STORES.mea, db.STORES.favorites, db.STORES.meta, db.STORES.rpc])
+    await db.clearStore(st).catch(() => {});
+  try { localStorage.removeItem(TIMES_KEY); localStorage.removeItem("flow_pages_preload_at"); } catch {}
+  signalItem(null);
+}
 
 // Téléchargement AUTOMATIQUE en tâche de fond (sans le bouton) : chaque élément
 // au plus UNE FOIS PAR JOUR. L'historique des clients (très long) passe EN
@@ -54,17 +77,20 @@ export async function autoPreload(session: odoo.OdooSession): Promise<string[]> 
     const times = getItemTimes(), now = Date.now();
     const due = OFFLINE_ITEMS.filter(i => !(times[i.id] && sameDay(times[i.id], now))).map(i => i.id);
     if (!due.length) return [];
-    if (due.includes("catalogue")) {
-      try { await (await import("@/lib/sync")).preloadCatalog(session, () => {}); setItemTime("catalogue"); } catch {}
-    }
+    // Ordre : les pages (rapides) d'abord, puis le catalogue (long), puis
+    // l'historique des clients (très long) en dernier.
     const HIST = "Historique de mes clients";
     const only = due.filter(id => id !== "catalogue" && id !== HIST);
     if (only.length) await preloadOffline(session, undefined, { only });
+    if (due.includes("catalogue")) {
+      startItem("catalogue");
+      try { await (await import("@/lib/sync")).preloadCatalog(session, () => {}); setItemTime("catalogue"); } catch {}
+    }
     // Historique des clients : en dernier, une fois les autres éléments passés
     // (un élément en échec — droits, base… — ne le bloque pas).
     if (due.includes(HIST)) await preloadOffline(session, undefined, { only: [HIST] });
     return due;
-  } finally { _autoRunning = false; }
+  } finally { _autoRunning = false; endItems(); }
 }
 
 // only : éléments cochés (sans « catalogue ») ; absent = tous sauf l'historique.
@@ -150,6 +176,7 @@ export async function preloadOffline(session: odoo.OdooSession, onProgress?: (p:
   for (let i = 0; i < steps.length; i++) {
     const [label, fn] = steps[i];
     onProgress?.({ step: `Pages hors ligne : ${label}`, done: i, total: steps.length } as SyncProgress);
+    startItem(label);
     try { await fn(); setItemTime(label); } catch (e: any) { errors.push(`${label} : ${e?.message || e}`); }
   }
   onProgress?.({ step: "Pages hors ligne prêtes", done: steps.length, total: steps.length } as SyncProgress);

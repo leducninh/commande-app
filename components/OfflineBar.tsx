@@ -18,7 +18,7 @@ import * as sync from "@/lib/sync";
 import { getQueuedOrders, deleteQueuedOrder, QueuedOrder } from "@/lib/localdb";
 import { SHOW_PRODUCT_IMAGES } from "@/lib/features";
 import { oldestServed, resetServed } from "@/lib/rpcCache";
-import { preloadOffline, OFFLINE_ITEMS, autoPreload, getItemTimes, setItemTime } from "@/lib/offlinePreload";
+import { preloadOffline, OFFLINE_ITEMS, autoPreload, getItemTimes, setItemTime, currentItem, clearOfflineData } from "@/lib/offlinePreload";
 
 function fmtDate(ts?: number): string {
   if (!ts) return "jamais";
@@ -105,7 +105,7 @@ export default function OfflineBar({
   useEffect(() => {
     if (!usable || odooDown) return;
     const run = () => { if (!preloadingRef.current) autoPreload(session).then(() => refreshStatus()).catch(() => {}); };
-    const t = setTimeout(run, 20000);
+    const t = setTimeout(run, 5000);
     const iv = setInterval(run, 30 * 60 * 1000);
     return () => { clearTimeout(t); clearInterval(iv); };
   }, [usable, odooDown]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -115,6 +115,17 @@ export default function OfflineBar({
   const [picking, setPicking] = useState(false);
   const [itemTimes, setItemTimes] = useState<Record<string, number>>({});
   const preloadingRef = useRef(false);
+  // Mise à jour en direct de la liste : dates et élément en cours.
+  const [busyItem, setBusyItem] = useState<string | null>(currentItem());
+  useEffect(() => {
+    const on = (e: Event) => {
+      setBusyItem((e as CustomEvent).detail ?? null);
+      const fresh = getItemTimes();
+      setItemTimes(t => ({ ...t, ...fresh }));
+    };
+    window.addEventListener("offline:item", on);
+    return () => window.removeEventListener("offline:item", on);
+  }, []);
   useEffect(() => { preloadingRef.current = preloading; }, [preloading]);
   const [picks, setPicks] = useState<Set<string>>(() => new Set(OFFLINE_ITEMS.filter(i => i.on).map(i => i.id)));
   const openPick = () => {
@@ -137,6 +148,7 @@ export default function OfflineBar({
     setProgress({ step: "Démarrage", done: 0, total: 5 });
     try {
       const withCatalog = picks.has("catalogue");
+      if (withCatalog) window.dispatchEvent(new CustomEvent("offline:item", { detail: "catalogue" }));
       const res = withCatalog ? await sync.preloadCatalog(session, setProgress) : null;
       if (res) setItemTime("catalogue");
       // Puis les pages cochées (tableau de bord, MEA, calendrier…) : copiées
@@ -303,8 +315,8 @@ export default function OfflineBar({
                           onChange={e => setPicks(p => { const n = new Set(p); e.target.checked ? n.add(i.id) : n.delete(i.id); return n; })} />
                         <span style={{ flex: 1, minWidth: 0 }}>{i.label}</span>
                         {/* Dernier téléchargement de cet élément */}
-                        <span style={{ fontSize: 11, color: itemTimes[i.id] ? "#64748b" : "#cbd5e1", whiteSpace: "nowrap" }}>
-                          {itemTimes[i.id] ? fmtDate(itemTimes[i.id]) : "jamais"}
+                        <span style={{ fontSize: 11, color: busyItem === i.id ? "#0d9488" : itemTimes[i.id] ? "#64748b" : "#cbd5e1", fontWeight: busyItem === i.id ? 700 : 400, whiteSpace: "nowrap" }}>
+                          {busyItem === i.id ? "en cours…" : itemTimes[i.id] ? fmtDate(itemTimes[i.id]) : "jamais"}
                         </span>
                       </label>
                     ))}
@@ -319,6 +331,19 @@ export default function OfflineBar({
                 <div style={{ marginTop: 8, height: 6, background: "#e2e8f0", borderRadius: 999, overflow: "hidden" }}>
                   <div style={{ width: `${pct}%`, height: "100%", background: "#0d9488", borderRadius: 999, transition: "width 0.4s cubic-bezier(0.22,1,0.36,1)" }} />
                 </div>
+              )}
+              {/* Réinitialisation du mode hors ligne (la file d'envoi est gardée) */}
+              {!preloading && (
+                <button onClick={async () => {
+                  if (!window.confirm("Effacer tous les téléchargements ?\n\nLe catalogue, les clients, les tarifs et les données de toutes les pages seront supprimés de cet appareil. Sans réseau, l'app n'aura plus rien jusqu'au prochain téléchargement.\n\nLa file d'envoi (commandes, notes, RDV pas encore envoyés) est conservée.")) return;
+                  await clearOfflineData();
+                  setItemTimes({}); setLastSync(undefined);
+                  onToast?.("Téléchargements effacés — mode hors ligne réinitialisé", "success");
+                  await refreshStatus();
+                }}
+                  style={{ marginTop: 8, background: "none", border: "none", padding: 0, cursor: "pointer", fontSize: 11.5, fontWeight: 700, color: "#dc2626", fontFamily: "inherit" }}>
+                  Effacer tous les téléchargements
+                </button>
               )}
               {preloadError && (
                 <div style={{ marginTop: 8, padding: "8px 10px", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 8, fontSize: 11.5, color: "#991b1b", lineHeight: 1.45, wordBreak: "break-word" }}>
