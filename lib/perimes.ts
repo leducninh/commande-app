@@ -10,6 +10,7 @@
 
 import * as odoo from "@/lib/odoo";
 import { FLOW_FIELD, hasFlowField } from "@/lib/flowFlag";
+import { orderMeta } from "@/lib/orderOffers";
 import * as db from "@/lib/localdb";
 
 const MONTHS_FR = ["Janvier", "Février", "Mars", "Avril", "Mai", "Juin",
@@ -1147,6 +1148,23 @@ export interface RepriseResult {
   refundError?: string;
 }
 
+// Commande de périmés : Type de commande « Geste Co » et Note interne
+// « Geste Co Périmés » (champs repérés par libellé, cf. orderMeta) — 21/12/2026.
+export const GESTE_CO_NOTE = "Geste Co Périmés";
+async function gesteCoFields(session: odoo.OdooSession): Promise<Record<string, any>> {
+  const meta = await orderMeta(session).catch(e => { if (odoo.isNetworkError(e)) throw e; return null; });
+  if (!meta) return {};
+  const out: Record<string, any> = {};
+  if (meta.typeField) {
+    const key = (l: string) => l.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z]/g, "");
+    const opt = meta.typeOptions.find(o => key(o.label) === "gesteco")
+      || meta.typeOptions.find(o => key(o.label).startsWith("gesteco"));
+    if (opt) out[meta.typeField] = opt.value;
+  }
+  if (meta.internalNoteField) out[meta.internalNoteField] = GESTE_CO_NOTE;
+  return out;
+}
+
 export async function submitReprise(
   session: odoo.OdooSession,
   input: RepriseInput,
@@ -1182,6 +1200,7 @@ export async function submitReprise(
     });
     // Case « Flow » cochée, comme les devis de la prise de commande.
     if (await hasFlowField(session)) payload[FLOW_FIELD] = true;
+    Object.assign(payload, await gesteCoFields(session));
     orderId = await odoo.create(session, "sale.order", payload);
     orderName = String(orderId);
     try {
@@ -1392,7 +1411,8 @@ export function newLocalRef(): string {
 export const REPRISE_TAG = "Reprise périmé";
 
 const TAG_PATTERNS: { label: string; match: RegExp; create?: boolean }[] = [
-  { label: "Geste co périmé", match: /geste\s*co.*p[ée]rim/i },
+  // « Geste Co Périmés » : posée sur chaque commande de périmés, créée si absente (21/12/2026).
+  { label: "Geste Co Périmés", match: /geste\s*co.*p[ée]rim/i, create: true },
   // « Validé DC » n'est PLUS posé d'office (demande du 11/12/2026) : le DC le
   // met dans Odoo quand le BC est complet.
   // Étiquette du rapport des périmés (écran « Périmés » + export Excel) : c'est

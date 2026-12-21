@@ -8,6 +8,7 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     date: "2026-12-21",
     items: [
+      "Retour périmés : la commande de périmés est créée avec le Type de commande « Geste Co », la Note interne « Geste Co Périmés » et l'étiquette « Geste Co Périmés » (créée dans Odoo si elle n'existe pas).",
       "Catalogue : la gamme « Cabine » devient « Exclusif Institut », avec 2 sous-catégories (affichées quand on l'ouvre) : Cabine (les articles de l'ancienne gamme Cabine) et Accessoires (les accessoires dont la référence commence par 2 ou 4, retirés de Type de produit › Accessoires).",
       "Catalogue, Type de produit : nouvelle ligne « Sacs » (articles dont le Type de produit Odoo est « Sac »), après Accessoires — les sacs ne sont plus mélangés aux accessoires.",
       "Préparer le RDV / Mes MEA : les PLV, présentoirs, testeurs et éléments de kit de la variante sont affichés sous les produits (quantité, « Offert » ou prix), et repris sur le BDC Excel dans une section « PLV, présentoirs, testeurs » — les éléments payants sont ajoutés au total. L'article de l'offre (référence 7…) n'y figure pas.",
