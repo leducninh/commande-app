@@ -219,6 +219,8 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
   };
   useEffect(() => { loadRecent(); setHistoryLines(null); }, [client.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // « Historique des périmés » : bouton à gauche de « Tous les clients », qui
+  // ouvre une page à part (retour par « ← Retour ») — 21/12/2026.
   const toggleHistory = async () => {
     const next = !showHistory;
     setShowHistory(next);
@@ -586,6 +588,60 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
 
   const lines = mode === "return" ? returns : exchanges;
 
+  // Page « Historique des périmés » de ce client.
+  if (showHistory) return (
+    <div style={{ flex: 1, overflowY: "auto" as const, padding: "24px 20px" }}>
+      <div style={{ maxWidth: 640, margin: "0 auto" }}>
+        <div style={{ fontSize: 13, color: C.muted, marginBottom: 4 }}>{client.name}</div>
+        <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 12 }}>
+          <button onClick={() => setShowHistory(false)}
+            style={{ height: 36, padding: "0 12px", borderRadius: 10, border: `1px solid ${C.border}`, background: C.white, color: C.textSec, fontSize: 12.5, fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}>
+            ← Retour
+          </button>
+          <div style={{ flex: 1, fontSize: 22, fontWeight: 800, color: C.text }}>Historique des périmés ({recent.length})</div>
+        </div>
+        {historyLines && (
+          <div style={{ fontSize: 13, fontWeight: 700, color: C.textSec, marginBottom: 10 }}>
+            Repris au total : <span style={{ color: C.orange }}>{fmt(recent.reduce((s, o) => s + repriseValue(historyLines[o.id] || []), 0))}</span>
+          </div>
+        )}
+              <div style={{ display: "flex", flexDirection: "column" as const, gap: 4, marginTop: 6 }}>
+                {!historyLines && <div style={{ fontSize: 12, color: C.muted, padding: "6px 2px" }}>Chargement…</div>}
+                {recent.map(o => {
+                  const ls = historyLines?.[o.id] || [];
+                  const open = openOrder === o.id;
+                  return (
+                    <div key={o.id} style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 9 }}>
+                      <button onClick={() => setOpenOrder(open ? null : o.id)}
+                        style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", minHeight: 40, padding: "8px 11px", background: "none", border: "none", cursor: "pointer", fontFamily: "inherit", fontSize: 12, textAlign: "left" as const }}>
+                        <OdooLink session={session} id={o.id} label={o.name} />
+                        <span style={{ color: C.muted, fontSize: 11 }}>{String(o.date_order || "").slice(0, 10)}</span>
+                        <span style={{ color: C.muted, fontSize: 11 }}>· {o.state === "draft" ? "Devis" : o.state === "sale" ? "Confirmé" : o.state}</span>
+                        <span style={{ marginLeft: "auto", fontWeight: 700, color: C.orange }}>
+                          {historyLines ? `repris ${fmt(repriseValue(ls))}` : fmt(o.amount_total || 0)}
+                        </span>
+                        <span style={{ color: C.muted }}>{open ? "▴" : "▾"}</span>
+                      </button>
+                      {open && (
+                        <div style={{ padding: "0 11px 9px", display: "flex", flexDirection: "column" as const, gap: 3 }}>
+                          {ls.length === 0 && <div style={{ fontSize: 11, color: C.muted }}>{historyLines ? "Aucune ligne." : "Chargement…"}</div>}
+                          {ls.map(l => (
+                            <div key={l.id} style={{ display: "flex", gap: 8, fontSize: 11, color: C.textSec }}>
+                              <span style={{ flex: 1, minWidth: 0 }}>{l.name}</span>
+                              <span style={{ color: C.muted }}>× {Math.abs(l.product_uom_qty)}</span>
+                              <span style={{ fontWeight: 700, color: (l.price_subtotal || 0) < 0 ? C.orange : C.tealDark, minWidth: 70, textAlign: "right" as const }}>{fmt(l.price_subtotal || 0)}</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+      </div>
+    </div>
+  );
+
   return (
     <div style={{ flex: 1, overflowY: "auto" as const, padding: "24px 20px" }}>
       <div style={{ maxWidth: 640, margin: "0 auto" }}>
@@ -593,6 +649,12 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
         <div style={{ fontSize: 13, color: C.muted, marginBottom: 4 }}>{client.name}</div>
         <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 2 }}>
           <div style={{ flex: 1, fontSize: 22, fontWeight: 800, color: C.text }}>Retour périmés</div>
+          {recent.length > 0 && (
+            <button onClick={toggleHistory} title="Reprises déjà faites pour ce client"
+              style={{ height: 36, padding: "0 12px", borderRadius: 10, border: `1.5px solid ${C.tealMid}`, background: C.white, color: C.tealDark, fontSize: 12.5, fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}>
+              Historique des périmés ({recent.length})
+            </button>
+          )}
           <button onClick={onOpenReport} title="Toutes les reprises, tous clients — export Excel"
             style={{ height: 36, padding: "0 12px", borderRadius: 10, border: `1.5px solid ${C.tealMid}`, background: C.white, color: C.tealDark, fontSize: 12.5, fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}>
             Tous les clients ↗
@@ -715,57 +777,6 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
               style={{ marginTop: 8, background: "none", border: "none", padding: 0, cursor: "pointer", fontFamily: "inherit", fontSize: 11, fontWeight: 700, color: C.muted }}>
               Masquer
             </button>
-          </div>
-        )}
-
-        {/* Historique des périmés de ce client : bouton déroulant */}
-        {recent.length > 0 && (
-          <div style={{ marginBottom: 14 }}>
-            <button onClick={toggleHistory}
-              style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", minHeight: 44, padding: "0 12px", background: C.white, border: `1px solid ${C.border}`, borderRadius: 10, cursor: "pointer", fontFamily: "inherit", fontSize: 13, fontWeight: 700, color: C.textSec }}>
-              Historique des périmés ({recent.length})
-              {historyLines && (
-                <span style={{ fontWeight: 600, color: C.muted, fontSize: 12 }}>
-                  · repris au total {fmt(recent.reduce((s, o) => s + repriseValue(historyLines[o.id] || []), 0))}
-                </span>
-              )}
-              <span style={{ marginLeft: "auto", color: C.muted }}>{showHistory ? "▴" : "▾"}</span>
-            </button>
-            {showHistory && (
-              <div style={{ display: "flex", flexDirection: "column" as const, gap: 4, marginTop: 6 }}>
-                {!historyLines && <div style={{ fontSize: 12, color: C.muted, padding: "6px 2px" }}>Chargement…</div>}
-                {recent.map(o => {
-                  const ls = historyLines?.[o.id] || [];
-                  const open = openOrder === o.id;
-                  return (
-                    <div key={o.id} style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 9 }}>
-                      <button onClick={() => setOpenOrder(open ? null : o.id)}
-                        style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", minHeight: 40, padding: "8px 11px", background: "none", border: "none", cursor: "pointer", fontFamily: "inherit", fontSize: 12, textAlign: "left" as const }}>
-                        <OdooLink session={session} id={o.id} label={o.name} />
-                        <span style={{ color: C.muted, fontSize: 11 }}>{String(o.date_order || "").slice(0, 10)}</span>
-                        <span style={{ color: C.muted, fontSize: 11 }}>· {o.state === "draft" ? "Devis" : o.state === "sale" ? "Confirmé" : o.state}</span>
-                        <span style={{ marginLeft: "auto", fontWeight: 700, color: C.orange }}>
-                          {historyLines ? `repris ${fmt(repriseValue(ls))}` : fmt(o.amount_total || 0)}
-                        </span>
-                        <span style={{ color: C.muted }}>{open ? "▴" : "▾"}</span>
-                      </button>
-                      {open && (
-                        <div style={{ padding: "0 11px 9px", display: "flex", flexDirection: "column" as const, gap: 3 }}>
-                          {ls.length === 0 && <div style={{ fontSize: 11, color: C.muted }}>{historyLines ? "Aucune ligne." : "Chargement…"}</div>}
-                          {ls.map(l => (
-                            <div key={l.id} style={{ display: "flex", gap: 8, fontSize: 11, color: C.textSec }}>
-                              <span style={{ flex: 1, minWidth: 0 }}>{l.name}</span>
-                              <span style={{ color: C.muted }}>× {Math.abs(l.product_uom_qty)}</span>
-                              <span style={{ fontWeight: 700, color: (l.price_subtotal || 0) < 0 ? C.orange : C.tealDark, minWidth: 70, textAlign: "right" as const }}>{fmt(l.price_subtotal || 0)}</span>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
           </div>
         )}
 
