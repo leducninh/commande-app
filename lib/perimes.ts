@@ -1189,8 +1189,9 @@ export interface RepriseResult {
   pickingName: string | null;
   stockError: string;
   kind?: "order" | "refund";
-  refundPosted?: boolean;      // toujours false : l'avoir reste en brouillon (validé au service compta)
+  refundPosted?: boolean;      // avoir validé (moins de 50 € HT) — sinon brouillon
   refundError?: string;
+  refundNotified?: string;     // brouillon envoyé pour validation à … (e-mail)
 }
 
 // Commande de périmés : Type de commande « Geste Co » et Note interne
@@ -1293,6 +1294,44 @@ export async function submitReprise(
 // repris, au prix payé avec le taux de reprise en remise (mêmes lignes que le BC).
 // Taxes et compte de produit : ceux de l'article, calculés par Odoo. Référence
 // = localRef (PERIM-…) : idempotence au rejeu, comme le BC.
+// Avoirs de périmés : validés automatiquement sous ce montant (HT) ; au-delà,
+// laissés en brouillon et envoyés pour validation par e-mail.
+export const REFUND_AUTO_LIMIT = 50;
+export const REFUND_VALIDATOR_EMAIL = "s.giraud@drhauschka.fr";
+
+// E-mail de demande de validation : message sur l'avoir, adressé à la fiche
+// contact de la validatrice (Odoo l'envoie par e-mail). Renvoie son nom.
+async function notifyRefundValidator(session: odoo.OdooSession, moveId: number, input: RepriseInput, total: number): Promise<string> {
+  const users: any[] = await odoo.searchRead(session, "res.users",
+    ["|", ["login", "=ilike", REFUND_VALIDATOR_EMAIL], ["email", "=ilike", REFUND_VALIDATOR_EMAIL]], ["partner_id", "name"], 1).catch(() => []);
+  let partnerId: number | null = Array.isArray(users[0]?.partner_id) ? users[0].partner_id[0] : null;
+  let who = users[0]?.name || "";
+  if (!partnerId) {
+    const ps: any[] = await odoo.searchRead(session, "res.partner", [["email", "=ilike", REFUND_VALIDATOR_EMAIL]], ["id", "name"], 1).catch(() => []);
+    if (ps.length) { partnerId = ps[0].id; who = ps[0].name; }
+  }
+  const esc = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const amount = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" }).format(total);
+  const lines = input.returns.map(r => `<li>${esc(r.product.name)}${r.lot ? ` (lot ${esc(r.lot)})` : ""} × ${Math.abs(r.qty)}</li>`).join("");
+  const subject = `Avoir périmés à valider — ${input.clientName} — ${amount} HT`;
+  const body = `<p>Bonjour,</p><p>Avoir de reprise de périmés <strong>à valider</strong> : <strong>${amount} HT</strong> pour <strong>${esc(input.clientName)}</strong> (saisi par ${esc(input.repName)} dans Flow, ${REFUND_AUTO_LIMIT} € ou plus).</p><ul>${lines}</ul>`;
+  // 1) Vrai e-mail (mail.mail) à son adresse, quel que soit son réglage de
+  //    notifications Odoo ; trace dans le chatter de l'avoir.
+  let mailed = false;
+  try {
+    const mid = await odoo.create(session, "mail.mail", { subject, body_html: body, email_to: REFUND_VALIDATOR_EMAIL, model: "account.move", res_id: moveId, auto_delete: false });
+    await odoo.callMethod(session, "mail.mail", "send", [[mid]]).catch(() => {});   // sinon : envoyé par la file d'Odoo
+    mailed = true;
+  } catch (e) { if (odoo.isNetworkError(e)) throw e; }
+  // 2) Message sur l'avoir : note interne si l'e-mail est parti, sinon message
+  //    adressé à sa fiche (e-mail ou notification Odoo selon son réglage).
+  if (!mailed && !partnerId) throw new Error(`e-mail impossible (droits) et aucun contact Odoo avec l'adresse ${REFUND_VALIDATOR_EMAIL}`);
+  await odoo.callMethod(session, "account.move", "message_post", [[moveId]], mailed
+    ? { body: `${body}<p><em>Demande de validation envoyée par e-mail à ${esc(who || REFUND_VALIDATOR_EMAIL)}.</em></p>`, message_type: "comment", subtype_xmlid: "mail.mt_note", body_is_html: true }
+    : { body, subject, message_type: "comment", subtype_xmlid: "mail.mt_comment", body_is_html: true, partner_ids: [partnerId] });
+  return who || REFUND_VALIDATOR_EMAIL;
+}
+
 async function submitRefund(session: odoo.OdooSession, input: RepriseInput): Promise<RepriseResult> {
   const existing = await odoo.searchRead(session, "account.move",
     [["move_type", "=", "out_refund"], ["ref", "=", input.localRef]], ["id", "name", "state"], 1);
@@ -1316,9 +1355,18 @@ async function submitRefund(session: odoo.OdooSession, input: RepriseInput): Pro
       }]),
     });
   }
-  // Pas d'action_post : l'avoir reste en brouillon.
-  const refundPosted = existing[0]?.state === "posted";
-  const refundError = "";
+  // Avoir de MOINS DE 50 € HT : validé tout de suite. Au-delà : brouillon, et
+  // e-mail à Sissi pour validation (21/12/2026).
+  let refundPosted = existing[0]?.state === "posted";
+  let refundError = "", refundNotified = "";
+  const total = r2(returnsValue(input.returns));
+  if (!refundPosted && total < REFUND_AUTO_LIMIT) {
+    try { await odoo.callMethod(session, "account.move", "action_post", [[id]]); refundPosted = true; }
+    catch (e: any) { if (odoo.isNetworkError(e)) throw e; refundError = String(e?.message || e); }
+  } else if (!refundPosted && !existing.length) {
+    try { refundNotified = await notifyRefundValidator(session, id, input, total); }
+    catch (e: any) { if (odoo.isNetworkError(e)) throw e; refundError = `e-mail de validation non envoyé : ${e?.message || e}`; }
+  }
   let name = String(id);
   try { const r = await odoo.searchRead(session, "account.move", [["id", "=", id]], ["name"], 1); if (r[0]?.name) name = String(r[0].name); } catch {}
 
@@ -1329,11 +1377,11 @@ async function submitRefund(session: odoo.OdooSession, input: RepriseInput): Pro
   let r = await rebutViaModule(session, rebutOpts);
   if (!r) {
     const loc = await resolveRebutLocation(session, input.repName);
-    if ("error" in loc) return { orderId: id, orderName: name, pickingName: null, stockError: loc.error, kind: "refund", refundPosted, refundError };
+    if ("error" in loc) return { orderId: id, orderName: name, pickingName: null, stockError: loc.error, kind: "refund", refundPosted, refundError, refundNotified };
     r = await createRebutPicking(session, { ...rebutOpts, locationId: loc.id });
   }
-  if ("error" in r) return { orderId: id, orderName: name, pickingName: null, stockError: r.error, kind: "refund", refundPosted, refundError };
-  return { orderId: id, orderName: name, pickingName: r.name, stockError: r.warning || "", kind: "refund", refundPosted, refundError };
+  if ("error" in r) return { orderId: id, orderName: name, pickingName: null, stockError: r.error, kind: "refund", refundPosted, refundError, refundNotified };
+  return { orderId: id, orderName: name, pickingName: r.name, stockError: r.warning || "", kind: "refund", refundPosted, refundError, refundNotified };
 }
 
 // ── « Échanger plus tard » ───────────────────────────────────────────────────

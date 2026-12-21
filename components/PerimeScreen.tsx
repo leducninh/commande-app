@@ -150,7 +150,7 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
   // ou refus Odoo. Ne JAMAIS avaler l'erreur en silence — sans ça, impossible de
   // distinguer « pas de résultat » de « la requête a planté ».
   const [lotNote, setLotNote] = useState("");
-  const [lastResult, setLastResult] = useState<{ orderName: string; pickingName: string | null; stockError: string; kind?: "order" | "refund" | "later" | "completed"; refundError?: string } | null>(null);
+  const [lastResult, setLastResult] = useState<{ orderName: string; pickingName: string | null; stockError: string; kind?: "order" | "refund" | "later" | "completed"; refundError?: string; refundPosted?: boolean; refundNotified?: string } | null>(null);
   // Saisie de la dernière reprise : permet de relancer le seul transfert de rebut
   // s'il a échoué (submitReprise est idempotent, le BC n'est pas recréé).
   const [lastInput, setLastInput] = useState<perimes.RepriseInput | null>(null);
@@ -556,10 +556,10 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
       const res = await perimes.submitReprise(session, input);
 
       setLastResult({ orderName: res.orderName, pickingName: res.pickingName, stockError: res.stockError,
-        kind: how === "refund" ? "refund" : how === "later" ? "later" : "order", refundError: res.refundError });
+        kind: how === "refund" ? "refund" : how === "later" ? "later" : "order", refundError: res.refundError, refundPosted: res.refundPosted, refundNotified: res.refundNotified });
       setLastInput(input);
       setReturns([]); setExchanges([]);
-      const doc = how === "refund" ? `Avoir ${res.orderName} (brouillon)` : `BC ${res.orderName}`;
+      const doc = how === "refund" ? `Avoir ${res.orderName} ${res.refundPosted ? "(validé)" : res.refundNotified ? "(brouillon, envoyé à Sissi pour validation)" : "(brouillon)"}` : `BC ${res.orderName}`;
       onToast(res.pickingName ? `${doc} + transfert ${res.pickingName}` : `${doc} — transfert rebut en échec`,
         res.pickingName && !res.refundError ? "success" : "info");
       // Avoir : pas de BC, rien à joindre.
@@ -729,20 +729,22 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
         {lastResult && (
           <div style={{ background: C.greenSoft, border: `1px solid ${C.green}55`, borderRadius: 12, padding: "12px 14px", marginBottom: 14 }}>
             <div style={{ fontSize: 13, fontWeight: 800, color: C.green, marginBottom: 4 }}>
-              {lastResult.kind === "refund" ? `Avoir ${lastResult.orderName} créé en brouillon`
+              {lastResult.kind === "refund" ? (lastResult.refundPosted ? `Avoir ${lastResult.orderName} créé et validé` : `Avoir ${lastResult.orderName} créé en brouillon`)
                 : lastResult.kind === "completed" ? `Échange ajouté au BC ${lastResult.orderName}`
                 : `BC ${lastResult.orderName} créé`}
             </div>
             <div style={{ fontSize: 11.5, color: C.textSec, lineHeight: 1.55 }}>
               {lastResult.kind === "refund"
-                ? <>Avoir client <strong>en brouillon</strong> sur {client.name}, à valider dans Odoo (Facturation → Avoirs, référence <strong>{lastResult.orderName}</strong>).</>
+                ? (lastResult.refundPosted
+                  ? <>Avoir client <strong>validé</strong> sur {client.name} (moins de {perimes.REFUND_AUTO_LIMIT} € HT) — Facturation → Avoirs, référence <strong>{lastResult.orderName}</strong>.</>
+                  : <>Avoir client <strong>en brouillon</strong> sur {client.name} ({perimes.REFUND_AUTO_LIMIT} € HT ou plus){lastResult.refundNotified ? <> — <strong>e-mail envoyé à {lastResult.refundNotified}</strong> pour validation</> : null}. Référence <strong>{lastResult.orderName}</strong> (Facturation → Avoirs).</>)
                 : lastResult.kind === "later"
                 ? <>Reprise enregistrée, <strong>échange à faire</strong> : retrouve-la en haut de cet écran (« Échanges à faire ») pour ajouter les produits d&apos;échange.</>
                 : <>C&apos;est un <strong>devis</strong> sur {client.name}. Dans Odoo : Ventes → Devis, ou cherche la référence <strong>{lastResult.orderName}</strong>.</>}
             </div>
             {lastResult.refundError && (
               <div style={{ fontSize: 11.5, color: C.orange, marginTop: 4, lineHeight: 1.5 }}>
-                Validation de l&apos;avoir refusée par Odoo : {lastResult.refundError}
+                Avoir : {lastResult.refundError}
               </div>
             )}
             {lastResult.kind === "completed" ? null : lastResult.pickingName ? (
