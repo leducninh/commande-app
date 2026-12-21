@@ -8,7 +8,6 @@ import { forgetRecord, cacheHits } from "@/lib/rpcCache";
 import { setItemTime, trackFresh } from "@/lib/offlinePreload";
 import AppointmentModal from "@/components/AppointmentModal";
 import ClientNoteModal from "@/components/ClientNoteModal";
-import OfflineBar from "@/components/OfflineBar";
 import PerimeScreen from "@/components/PerimeScreen";
 import BonCommandeScreen, { ImportResult, ImportMeta } from "@/components/BonCommandeScreen";
 import { importFields } from "@/lib/bonMatch";
@@ -1727,8 +1726,7 @@ export default function OrderScreen({ session, onBack, onToast, desktop }: Props
 
         <div style={{ flex: 1 }} />
 
-        {/* Pastille réseau + données + file d'envoi (remplace l'ancien bandeau permanent) */}
-        <OfflineBar session={session} onToast={onToast} />
+        {/* Pastille réseau : désormais globale, même place sur toutes les pages (app/page.tsx). */}
 
         {/* Commandes du client en attente (saisies, non transmises) — à joindre ? */}
         {step === "catalog" && pendingOrders.length > 0 && (

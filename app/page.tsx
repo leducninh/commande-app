@@ -4,7 +4,7 @@ import * as odoo from "@/lib/odoo";
 import LoginScreen from "@/components/LoginScreen";
 import OrderScreen from "@/components/OrderScreen";
 import TestEnvBanner from "@/components/TestEnvBanner";
-import OfflineIndicator from "@/components/OfflineIndicator";
+import OfflineBar from "@/components/OfflineBar";
 import { initIncomingFiles } from "@/lib/incomingFile";
 import { registerServiceWorker } from "@/lib/serviceWorker";
 import { versionLabel, APP_VERSION } from "@/components/VersionFooter";
@@ -274,7 +274,8 @@ export default function HomePage() {
       )}
       <ToastStack toasts={toasts} onDismiss={dismissToast} />
       {session && <TestEnvBanner url={session.config?.url} db={session.config?.db} />}
-      {session && <OfflineIndicator />}
+      {/* Pastille réseau : même place sur toutes les pages (en bas à gauche) */}
+      {session && <OfflineBar session={session} onToast={toast} floating />}
       {showSplash && <Splash name={session?.name} hiding={splashHiding} />}
     </ErrorBoundary>
   );

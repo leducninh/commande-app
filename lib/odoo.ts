@@ -117,7 +117,7 @@ function persistRefreshedSession(session: OdooSession, newSessionId?: string | n
 }
 
 // État réseau vu par les appels Odoo (pastille « Hors ligne » de toutes les
-// pages, components/OfflineIndicator) : signalé seulement quand il change.
+// pages) : signalé seulement quand il change.
 let _netOk = true;
 function signalNet(ok: boolean) {
   if (ok === _netOk || typeof window === "undefined") return;

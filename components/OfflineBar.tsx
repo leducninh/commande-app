@@ -40,9 +40,13 @@ const STATUS_UI: Record<string, { label: string; color: string; bg: string }> = 
 export default function OfflineBar({
   session,
   onToast,
+  floating,
 }: {
   session: odoo.OdooSession;
   onToast?: (msg: string, type?: "success" | "error" | "info") => void;
+  // floating : pastille à position FIXE, au même endroit sur toutes les pages
+  // (en bas à gauche, au-dessus des écrans plein écran) — app/page.tsx.
+  floating?: boolean;
 }) {
   const { online, checking, recheck, odooUp, odooError, sessionExpired } = useNetwork(30000, { odooUrl: session.config.url, sessionId: session.sessionId });
   // Internet OK mais base Odoo hors service (serveur arrêté, base test HS…).
@@ -227,6 +231,7 @@ export default function OfflineBar({
 
   return (
     <>
+      <div style={floating ? { position: "fixed", left: "calc(env(safe-area-inset-left) + 12px)", bottom: "calc(env(safe-area-inset-bottom) + 12px)", zIndex: 2147481000, boxShadow: "0 6px 18px rgba(15,23,42,0.14)", borderRadius: 10, background: "#fff" } : { display: "contents" }}>
       <button
         onClick={() => setShowPanel(true)}
         title="Réseau, données locales et file d'envoi"
@@ -251,15 +256,18 @@ export default function OfflineBar({
           </span>
         )}
       </button>
+      </div>
 
       {/* ── Panneau consolidé : réseau + données locales + file d'envoi ── */}
       {showPanel && (
         <div className="ov"
           onClick={() => setShowPanel(false)}
-          style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.4)", zIndex: 300, display: "flex", alignItems: "flex-start", justifyContent: "flex-end", fontFamily: "'DM Sans', sans-serif" }}>
+          style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.4)", zIndex: floating ? 2147481500 : 300, display: "flex", alignItems: floating ? "flex-end" : "flex-start", justifyContent: floating ? "flex-start" : "flex-end", fontFamily: "'DM Sans', sans-serif" }}>
           <div
             onClick={e => e.stopPropagation()}
-            style={{ width: 440, maxWidth: "94vw", maxHeight: "84vh", marginTop: "calc(env(safe-area-inset-top) + 52px)", marginRight: 14, background: "#fff", borderRadius: 16, boxShadow: "0 20px 25px rgba(0,0,0,0.10), 0 8px 10px rgba(0,0,0,0.04)", display: "flex", flexDirection: "column", overflow: "hidden" }}>
+            style={{ width: 440, maxWidth: "94vw", maxHeight: "84vh", ...(floating
+              ? { marginBottom: "calc(env(safe-area-inset-bottom) + 60px)", marginLeft: 12 }
+              : { marginTop: "calc(env(safe-area-inset-top) + 52px)", marginRight: 14 }), background: "#fff", borderRadius: 16, boxShadow: "0 20px 25px rgba(0,0,0,0.10), 0 8px 10px rgba(0,0,0,0.04)", display: "flex", flexDirection: "column", overflow: "hidden" }}>
 
             {/* En-tête : état réseau */}
             <div style={{ padding: "14px 18px", borderBottom: "1px solid #e2e8f0", display: "flex", alignItems: "center", gap: 10 }}>
