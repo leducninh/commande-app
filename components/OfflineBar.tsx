@@ -299,7 +299,7 @@ export default function OfflineBar({
                   </div>
                 </div>
                 <button onClick={() => picking ? setPicking(false) : openPick()} disabled={preloading || !usable} style={btnStyle(preloading || !usable)}>
-                  {preloading ? "Téléchargement…" : picking ? "Annuler" : "Télécharger"}
+                  {preloading ? "Téléchargement…" : picking ? "Fermer" : "Télécharger"}
                 </button>
               </div>
               {/* Éléments à télécharger : tout coché sauf l'historique des clients */}
