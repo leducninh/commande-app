@@ -1062,9 +1062,7 @@ export function buildExchangeOrderPayload(opts: {
         // Remise TOUJOURS envoyée (même 0) : sinon Odoo y met la remise de la
         // liste de prix du client (ex. 17 %) et le BC ne tombe plus à 0 €.
         discount,
-        name: `Reprise périmé — ${r.product.name}`
-          + (r.lot ? ` — lot ${r.lot}` : "")
-          + (r.product.default_code ? ` [${r.product.default_code}]` : ""),
+        name: repriseLineName(r),
       }]),
       // Échange : produits neufs au prix client ; remise éventuelle = solde à 0.
       ...lines.exchanges.map(({ line: e, price, discount }) => [0, 0, {
@@ -1076,6 +1074,19 @@ export function buildExchangeOrderPayload(opts: {
       }]),
     ],
   };
+}
+
+// Description d'une ligne reprise : produit, lot, référence et DÉCOTE du barème
+// en % (prix payé → prix repris, ex. « décote 20 % ») — 21/12/2026. La remise
+// de la ligne peut être un peu plus forte (complément pour solder le BC à 0 €).
+export function repriseLineName(r: PerimeLine): string {
+  const base = r.basePrice > 0 ? r.basePrice : r.unitPrice;
+  const pct = base > 0 ? Math.round((1 - r.unitPrice / base) * 10000) / 100 : 0;
+  const d = Math.abs(pct - Math.round(pct)) < 0.05 ? String(Math.round(pct)) : pct.toFixed(2).replace(".", ",");
+  return `Reprise périmé — ${r.product.name}`
+    + (r.lot ? ` — lot ${r.lot}` : "")
+    + (r.product.default_code ? ` [${r.product.default_code}]` : "")
+    + ` — décote ${d} %`;
 }
 
 // ── BC toujours à 0 € : vrais prix + remises ──────────────────────────────────
@@ -1301,9 +1312,7 @@ async function submitRefund(session: odoo.OdooSession, input: RepriseInput): Pro
         quantity: qty,
         price_unit: price,
         discount,
-        name: `Reprise périmé — ${r.product.name}`
-          + (r.lot ? ` — lot ${r.lot}` : "")
-          + (r.product.default_code ? ` [${r.product.default_code}]` : ""),
+        name: repriseLineName(r),
       }]),
     });
   }
