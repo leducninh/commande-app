@@ -18,7 +18,7 @@ import * as sync from "@/lib/sync";
 import { getQueuedOrders, deleteQueuedOrder, QueuedOrder } from "@/lib/localdb";
 import { SHOW_PRODUCT_IMAGES } from "@/lib/features";
 import { oldestServed, resetServed } from "@/lib/rpcCache";
-import { preloadOffline, OFFLINE_ITEMS, autoPreload, getItemTimes, setItemTime, currentItem, clearOfflineData } from "@/lib/offlinePreload";
+import { preloadOffline, OFFLINE_ITEMS, autoPreload, getItemTimes, setItemTime, currentItem, clearOfflineData, getItemErrors, getAutoLog, isAutoPreloading } from "@/lib/offlinePreload";
 
 function fmtDate(ts?: number): string {
   if (!ts) return "jamais";
@@ -117,11 +117,14 @@ export default function OfflineBar({
   const preloadingRef = useRef(false);
   // Mise à jour en direct de la liste : dates et élément en cours.
   const [busyItem, setBusyItem] = useState<string | null>(currentItem());
+  const [itemErrs, setItemErrs] = useState<Record<string, string>>({});
+  const [autoLog, setAutoLogState] = useState(getAutoLog());
   useEffect(() => {
     const on = (e: Event) => {
       setBusyItem((e as CustomEvent).detail ?? null);
       const fresh = getItemTimes();
       setItemTimes(t => ({ ...t, ...fresh }));
+      setItemErrs(getItemErrors()); setAutoLogState(getAutoLog());
     };
     window.addEventListener("offline:item", on);
     return () => window.removeEventListener("offline:item", on);
@@ -136,7 +139,10 @@ export default function OfflineBar({
     if (!t.catalogue && lastSync) t.catalogue = lastSync;
     let legacy = 0; try { legacy = Number(localStorage.getItem("flow_pages_preload_at")) || 0; } catch {}
     if (legacy) OFFLINE_ITEMS.forEach(i => { if (i.id !== "catalogue" && i.id !== "Historique de mes clients" && !t[i.id]) t[i.id] = legacy; });
-    setItemTimes(t); setPicking(true);
+    setItemTimes(t); setItemErrs(getItemErrors()); setAutoLogState(getAutoLog()); setPicking(true);
+    // Ouverture de la liste en ligne : le téléchargement automatique part aussitôt
+    // s'il reste des éléments à faire aujourd'hui.
+    if (usable && !odooDown && !preloadingRef.current && !isAutoPreloading()) autoPreload(session).then(() => refreshStatus()).catch(() => {});
   };
 
   const doPreload = async () => {
@@ -313,13 +319,24 @@ export default function OfflineBar({
                       <label key={i.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "4px 0", fontSize: 12.5, color: "#334155", cursor: "pointer" }}>
                         <input type="checkbox" checked={picks.has(i.id)} style={{ width: 16, height: 16, accentColor: "#0d9488" }}
                           onChange={e => setPicks(p => { const n = new Set(p); e.target.checked ? n.add(i.id) : n.delete(i.id); return n; })} />
-                        <span style={{ flex: 1, minWidth: 0 }}>{i.label}</span>
+                        <span style={{ flex: 1, minWidth: 0 }}>
+                          {i.label}
+                          {itemErrs[i.id] && busyItem !== i.id && <span style={{ display: "block", fontSize: 10.5, color: "#dc2626", lineHeight: 1.3 }}>{itemErrs[i.id]}</span>}
+                        </span>
                         {/* Dernier téléchargement de cet élément */}
-                        <span style={{ fontSize: 11, color: busyItem === i.id ? "#0d9488" : itemTimes[i.id] ? "#64748b" : "#cbd5e1", fontWeight: busyItem === i.id ? 700 : 400, whiteSpace: "nowrap" }}>
-                          {busyItem === i.id ? "en cours…" : itemTimes[i.id] ? fmtDate(itemTimes[i.id]) : "jamais"}
+                        <span title={itemErrs[i.id] || ""} style={{ fontSize: 11, color: busyItem === i.id ? "#0d9488" : itemErrs[i.id] ? "#dc2626" : itemTimes[i.id] ? "#64748b" : "#cbd5e1", fontWeight: busyItem === i.id || itemErrs[i.id] ? 700 : 400, whiteSpace: "nowrap" }}>
+                          {busyItem === i.id ? "en cours…" : itemErrs[i.id] ? `erreur${itemTimes[i.id] ? ` (${fmtDate(itemTimes[i.id])})` : ""}` : itemTimes[i.id] ? fmtDate(itemTimes[i.id]) : "jamais"}
                         </span>
                       </label>
                     ))}
+                  </div>
+                  {/* Journal du téléchargement automatique */}
+                  <div style={{ fontSize: 11, color: "#64748b", marginTop: 8 }}>
+                    Automatique : {busyItem || isAutoPreloading() ? `en cours${busyItem ? ` (${OFFLINE_ITEMS.find(x => x.id === busyItem)?.label || busyItem})` : ""}…`
+                      : autoLog.endedAt ? `dernier passage terminé le ${fmtDate(autoLog.endedAt)}`
+                      : autoLog.startedAt ? `démarré le ${fmtDate(autoLog.startedAt)}, pas terminé`
+                      : "pas encore lancé sur cet appareil"}
+                    {Object.keys(itemErrs).length > 0 && <span style={{ color: "#dc2626" }}> · {Object.keys(itemErrs).length} erreur(s)</span>}
                   </div>
                   <button onClick={doPreload} disabled={!picks.size}
                     style={{ ...btnStyle(!picks.size), width: "100%", marginTop: 8 }}>

@@ -40,8 +40,28 @@ export function getItemTimes(): Record<string, number> {
 export function setItemTime(id: string, at = Date.now()) {
   try { localStorage.setItem(TIMES_KEY, JSON.stringify({ ...getItemTimes(), [id]: at })); } catch {}
   if (_current === id) _current = null;
+  setItemError(id, null);
   signalItem(null);
 }
+// Erreur du dernier essai de chaque élément (affichée dans la liste) et journal
+// du téléchargement automatique (début / fin) — pour voir ce qui bloque.
+const ERR_KEY = "flow_offline_item_err", AUTO_KEY = "flow_offline_auto";
+export function getItemErrors(): Record<string, string> {
+  try { return JSON.parse(localStorage.getItem(ERR_KEY) || "{}") || {}; } catch { return {}; }
+}
+function setItemError(id: string, msg: string | null) {
+  try {
+    const e = getItemErrors();
+    if (msg) e[id] = msg.slice(0, 200); else delete e[id];
+    localStorage.setItem(ERR_KEY, JSON.stringify(e));
+  } catch {}
+}
+export interface AutoLog { startedAt?: number; endedAt?: number; due?: number }
+export function getAutoLog(): AutoLog {
+  try { return JSON.parse(localStorage.getItem(AUTO_KEY) || "{}") || {}; } catch { return {}; }
+}
+function setAutoLog(l: AutoLog) { try { localStorage.setItem(AUTO_KEY, JSON.stringify(l)); } catch {} }
+
 // Élément en cours de téléchargement (auto ou manuel) : la liste « Télécharger »
 // se met à jour en direct (événement « offline:item »).
 let _current: string | null = null;
@@ -85,6 +105,8 @@ export async function autoPreload(session: odoo.OdooSession): Promise<string[]> 
     const times = getItemTimes(), now = Date.now();
     const due = OFFLINE_ITEMS.filter(i => !(times[i.id] && sameDay(times[i.id], now))).map(i => i.id);
     if (!due.length) return [];
+    setAutoLog({ startedAt: Date.now(), due: due.length });
+    console.info("[Flow hors ligne] téléchargement automatique :", due.join(", "));
     // Ordre : les pages (rapides) d'abord, puis le catalogue (long), puis
     // l'historique des clients (très long) en dernier.
     const HIST = "Historique de mes clients";
@@ -92,11 +114,13 @@ export async function autoPreload(session: odoo.OdooSession): Promise<string[]> 
     if (only.length) await preloadOffline(session, undefined, { only });
     if (due.includes("catalogue")) {
       startItem("catalogue");
-      try { await (await import("@/lib/sync")).preloadCatalog(session, () => {}); setItemTime("catalogue"); } catch {}
+      try { await (await import("@/lib/sync")).preloadCatalog(session, () => {}); setItemTime("catalogue"); }
+      catch (e: any) { setItemError("catalogue", String(e?.message || e)); signalItem(null); }
     }
     // Historique des clients : en dernier, une fois les autres éléments passés
     // (un élément en échec — droits, base… — ne le bloque pas).
     if (due.includes(HIST)) await preloadOffline(session, undefined, { only: [HIST] });
+    setAutoLog({ ...getAutoLog(), endedAt: Date.now() });
     return due;
   } finally { _autoRunning = false; endItems(); }
 }
@@ -185,7 +209,8 @@ export async function preloadOffline(session: odoo.OdooSession, onProgress?: (p:
     const [label, fn] = steps[i];
     onProgress?.({ step: `Pages hors ligne : ${label}`, done: i, total: steps.length } as SyncProgress);
     startItem(label);
-    try { await fn(); setItemTime(label); } catch (e: any) { errors.push(`${label} : ${e?.message || e}`); }
+    try { await fn(); setItemTime(label); }
+    catch (e: any) { errors.push(`${label} : ${e?.message || e}`); setItemError(label, String(e?.message || e)); signalItem(null); }
   }
   onProgress?.({ step: "Pages hors ligne prêtes", done: steps.length, total: steps.length } as SyncProgress);
   return { errors };
