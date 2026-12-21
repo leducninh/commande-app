@@ -298,7 +298,12 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
     const t = text.trim();
     if (mode === "return" && HIDE_RETURN_LIST) { if (!stale()) { setResults([]); setSearching(false); } return; }
     const hasDigit = /\d/.test(t);
-    const clean = async (rows: any[]) => (await saleOnly(session, rows.filter((p: any) => !perimes.isGermanFreebie(p)), (p: any) => p)).sort(byCode);
+    // Échange : articles actifs, vendables, Type de produit = « Produit vente »
+    // (quelle que soit la référence) — 21/12/2026. Reprise : produits de vente en 1….
+    const venteType = (p: any) => p.x_type_de_produit_id === undefined || foldTxt(typeLabel(p)) === "produitvente";
+    const clean = async (rows: any[]) => mode === "exchange"
+      ? rows.filter((p: any) => !perimes.isGermanFreebie(p) && p.active !== false && p.sale_ok !== false && venteType(p)).sort(byCode)
+      : (await saleOnly(session, rows.filter((p: any) => !perimes.isGermanFreebie(p)), (p: any) => p)).sort(byCode);
     const merge = (byCodeRows: any[], byNameRows: any[]) => {
       const seen = new Set(byCodeRows.map(p => p.id));
       return [...byCodeRows, ...byNameRows.filter(p => !seen.has(p.id))].slice(0, 60);
@@ -310,8 +315,9 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
             domain: ["&", ["default_code", "=like", "1%"], cond],
             fields: ["id", "name", "default_code", "lst_price", "product_tmpl_id", "active", ...typeF], limit: 120, order: "default_code",
             context: { active_test: false } })
-        : odoo.searchRead(session, "product.product", ["&", ["sale_ok", "=", true], cond],
-            ["id", "name", "default_code", "lst_price", "product_tmpl_id", ...typeF], 60, "default_code");
+        : odoo.searchRead(session, "product.product",
+            ["&", "&", "&", ["active", "=", true], ["sale_ok", "=", true], typeF.length ? ["x_type_de_produit_id.name", "ilike", "produit vente"] : ["id", "!=", 0], cond],
+            ["id", "name", "default_code", "lst_price", "product_tmpl_id", "active", "sale_ok", ...typeF], 60, "default_code");
       const [rc, rn] = await Promise.all([hasDigit ? read(["default_code", "ilike", t]) : Promise.resolve([]), read(["name", "ilike", t])]);
       const res = merge(await clean(rc), await clean(rn));
       if (!stale()) setResults(res);
