@@ -341,7 +341,7 @@ export default function OfflineBar({
                   onToast?.("Téléchargements effacés — mode hors ligne réinitialisé", "success");
                   await refreshStatus();
                 }}
-                  style={{ marginTop: 8, background: "none", border: "none", padding: 0, cursor: "pointer", fontSize: 11.5, fontWeight: 700, color: "#dc2626", fontFamily: "inherit" }}>
+                  style={{ marginTop: 10, width: "100%", height: 34, background: "#fef2f2", border: "1.5px solid #fecaca", borderRadius: 8, cursor: "pointer", fontSize: 12.5, fontWeight: 700, color: "#dc2626", fontFamily: "inherit" }}>
                   Effacer tous les téléchargements
                 </button>
               )}
