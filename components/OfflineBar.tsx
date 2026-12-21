@@ -117,7 +117,16 @@ export default function OfflineBar({
   const preloadingRef = useRef(false);
   useEffect(() => { preloadingRef.current = preloading; }, [preloading]);
   const [picks, setPicks] = useState<Set<string>>(() => new Set(OFFLINE_ITEMS.filter(i => i.on).map(i => i.id)));
-  const openPick = () => { setPicks(new Set(OFFLINE_ITEMS.filter(i => i.on).map(i => i.id))); setItemTimes(getItemTimes()); setPicking(true); };
+  const openPick = () => {
+    setPicks(new Set(OFFLINE_ITEMS.filter(i => i.on).map(i => i.id)));
+    // Dates d'avant le suivi par élément : catalogue = « Dernière mise à jour »
+    // (synchro du catalogue), pages = dernier préchargement des pages.
+    const t = getItemTimes();
+    if (!t.catalogue && lastSync) t.catalogue = lastSync;
+    let legacy = 0; try { legacy = Number(localStorage.getItem("flow_pages_preload_at")) || 0; } catch {}
+    if (legacy) OFFLINE_ITEMS.forEach(i => { if (i.id !== "catalogue" && i.id !== "Historique de mes clients" && !t[i.id]) t[i.id] = legacy; });
+    setItemTimes(t); setPicking(true);
+  };
 
   const doPreload = async () => {
     if (!usable) { onToast?.(online ? "Session Odoo expirée — reconnecte-toi d'abord" : "Connexion requise pour préparer le hors-ligne", "error"); return; }
@@ -278,12 +287,14 @@ export default function OfflineBar({
               {/* Éléments à télécharger : tout coché sauf l'historique des clients */}
               {picking && !preloading && (
                 <div style={{ marginTop: 10, padding: "8px 10px", background: "#fff", border: "1px solid #e2e8f0", borderRadius: 10 }}>
-                  <div style={{ display: "flex", alignItems: "center", marginBottom: 4 }}>
-                    <span style={{ flex: 1, fontSize: 11.5, fontWeight: 700, color: "#64748b" }}>À télécharger</span>
-                    <button onClick={() => setPicks(p => p.size === OFFLINE_ITEMS.length ? new Set() : new Set(OFFLINE_ITEMS.map(i => i.id)))}
-                      style={{ background: "none", border: "none", cursor: "pointer", fontSize: 11.5, fontWeight: 700, color: "#0f766e", fontFamily: "inherit" }}>
-                      {picks.size === OFFLINE_ITEMS.length ? "Tout décocher" : "Tout cocher"}
-                    </button>
+                  {/* En-tête : « Tout cocher » (case) · colonne « Dernière mise à jour » */}
+                  <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "2px 0 6px", marginBottom: 2, borderBottom: "1px solid #e2e8f0" }}>
+                    <label style={{ flex: 1, display: "flex", alignItems: "center", gap: 8, fontSize: 12, fontWeight: 700, color: "#0f766e", cursor: "pointer" }}>
+                      <input type="checkbox" checked={picks.size === OFFLINE_ITEMS.length} style={{ width: 16, height: 16, accentColor: "#0d9488" }}
+                        onChange={e => setPicks(e.target.checked ? new Set(OFFLINE_ITEMS.map(i => i.id)) : new Set())} />
+                      Tout cocher
+                    </label>
+                    <span style={{ fontSize: 11, fontWeight: 700, color: "#64748b", whiteSpace: "nowrap" }}>Dernière mise à jour</span>
                   </div>
                   <div style={{ maxHeight: 220, overflowY: "auto" }}>
                     {OFFLINE_ITEMS.map(i => (
