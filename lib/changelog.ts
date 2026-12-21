@@ -8,6 +8,7 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     date: "2026-12-21",
     items: [
+      "Retour périmés : le BC de retour (ou l'ajout d'un échange à une reprise en attente) n'est créé que si l'écart entre la valeur reprise et l'échange est de 2 € au plus — sinon le bouton indique l'écart et reste bloqué (« Échanger plus tard » et « Avoir » restent possibles).",
       "Pastille réseau (En ligne / Hors ligne · données du … / Odoo injoignable) : au même endroit sur tous les écrans, en haut à droite, juste à gauche du bouton Déconnexion (accueil, saisie, Mes MEA, tableau de bord, préparation de RDV…). L'indicateur hors ligne du bas est retiré.",
       "Hors ligne, liste « Télécharger » : ligne « Automatique : … » (pas encore lancé / en cours / dernier passage terminé le …) et, pour chaque élément en échec, « erreur » en rouge avec la cause. Ouvrir la liste en ligne lance aussitôt le téléchargement automatique s'il reste des éléments à faire aujourd'hui.",
       "Hors ligne, liste « Télécharger » : la colonne « Dernière mise à jour » compte aussi les pages consultées en ligne (catalogue, tableau de bord, CA équipes, Mes MEA, calendrier, documents, commandes portail, messages, signatures) — avant, seuls les téléchargements étaient datés, d'où « jamais » alors que les données étaient là.",

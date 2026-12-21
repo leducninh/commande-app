@@ -458,6 +458,10 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
   // Tous les candidats (pas seulement les 8 affichés) : base de la « Proposition IA ».
   const [fillerPool, setFillerPool] = useState<{ p: any; price: number }[]>([]);
   const remaining = adjustment > 0 ? adjustment : 0;
+  // Écart reprise / échange : 2 € au plus, sinon pas de BC (21/12/2026).
+  const MAX_GAP = 2;
+  const gap = Math.round(Math.abs(adjustment) * 100) / 100;
+  const gapTooBig = exchanges.length > 0 && gap > MAX_GAP + 0.005;
   useEffect(() => {
     if (remaining < 1) { setFillers([]); setFillerPool([]); return; }
     let cancelled = false;
@@ -507,6 +511,7 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
   // Complète l'échange d'une reprise enregistrée plus tôt (« échanger plus tard »).
   const completeExchange = async () => {
     if (!completing || !exchanges.length) return;
+    if (gapTooBig) { onToast(`Écart de ${fmt(gap)} entre reprise et échange : 2 € maximum — ajuste l'échange`, "error"); return; }
     setSubmitting(true);
     try {
       const r = await runOrQueue(session, "perime.completeExchange", `Échange périmés — ${completing.name}`, [completing.id, exchanges, perimeType]);
@@ -524,6 +529,9 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
   const validate = async (how: "exchange" | "later" | "refund" = "exchange") => {
     if (sansReprise) { onToast("Statut sans droit à reprise", "error"); return; }
     if (!returns.length) { onToast("Aucun produit périmé saisi", "error"); return; }
+    if (how === "exchange" && (!exchanges.length || gapTooBig)) {
+      onToast(`Écart de ${fmt(gap)} entre reprise et échange : 2 € maximum — ajuste l'échange (ou « Échanger plus tard » / « Avoir »)`, "error"); return;
+    }
     if (how !== "exchange" && exchanges.length
       && !window.confirm(`Les ${exchanges.length} produit(s) d'échange saisis ne seront pas repris ${how === "refund" ? "(avoir à la place de l'échange)" : "(échange à faire plus tard)"}. Continuer ?`)) return;
     if (how === "refund" && !window.confirm(`Créer un avoir de ${fmt(returnsTotal)} pour ${client.name} ? Il restera en brouillon dans Odoo.`)) return;
@@ -1054,21 +1062,23 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
           )}
 
           {completing ? (
-            <button onClick={completeExchange} disabled={submitting || exchanges.length === 0}
+            <button onClick={completeExchange} disabled={submitting || exchanges.length === 0 || gapTooBig}
               style={{ width: "100%", marginTop: 12, padding: "13px 0", borderRadius: 999, border: "none", fontSize: 14, fontWeight: 800, fontFamily: "inherit",
-                background: exchanges.length === 0 ? "rgba(255,255,255,0.12)" : "#2dd4bf", color: exchanges.length === 0 ? "rgba(255,255,255,0.4)" : "#0f172a",
-                cursor: exchanges.length === 0 ? "default" : "pointer" }}>
-              {submitting ? "Enregistrement…" : exchanges.length === 0 ? "Ajoute les produits d'échange" : `Ajouter l'échange au BC ${completing.name} →`}
+                background: exchanges.length === 0 || gapTooBig ? "rgba(255,255,255,0.12)" : "#2dd4bf", color: exchanges.length === 0 || gapTooBig ? "rgba(255,255,255,0.4)" : "#0f172a",
+                cursor: exchanges.length === 0 || gapTooBig ? "default" : "pointer" }}>
+              {submitting ? "Enregistrement…" : exchanges.length === 0 ? "Ajoute les produits d'échange" : gapTooBig ? `Écart ${fmt(gap)} — 2 € maximum` : `Ajouter l'échange au BC ${completing.name} →`}
             </button>
           ) : <>
-          <button onClick={() => validate("exchange")} disabled={submitting || returns.length === 0 || sansReprise}
+          <button onClick={() => validate("exchange")} disabled={submitting || returns.length === 0 || sansReprise || exchanges.length === 0 || gapTooBig}
             style={{ width: "100%", marginTop: 12, padding: "13px 0", borderRadius: 999, border: "none", fontSize: 14, fontWeight: 800, fontFamily: "inherit",
-              background: (returns.length === 0 || sansReprise) ? "rgba(255,255,255,0.12)" : "#2dd4bf",
-              color: (returns.length === 0 || sansReprise) ? "rgba(255,255,255,0.4)" : "#0f172a",
-              cursor: (returns.length === 0 || sansReprise) ? "default" : "pointer" }}>
+              background: (returns.length === 0 || sansReprise || exchanges.length === 0 || gapTooBig) ? "rgba(255,255,255,0.12)" : "#2dd4bf",
+              color: (returns.length === 0 || sansReprise || exchanges.length === 0 || gapTooBig) ? "rgba(255,255,255,0.4)" : "#0f172a",
+              cursor: (returns.length === 0 || sansReprise || exchanges.length === 0 || gapTooBig) ? "default" : "pointer" }}>
             {submitting ? "Création…"
               : sansReprise ? "Reprise non autorisée pour ce statut"
               : returns.length === 0 ? "Saisis un produit périmé"
+              : exchanges.length === 0 ? "Ajoute les produits d'échange"
+              : gapTooBig ? `Écart ${fmt(gap)} entre reprise et échange — 2 € maximum`
               : "Créer le BC de retour →"}
           </button>
           {/* Sans échange tout de suite : reprise enregistrée (échange plus tard) ou avoir en brouillon. */}
