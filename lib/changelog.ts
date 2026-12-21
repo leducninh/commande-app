@@ -8,6 +8,7 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     date: "2026-12-21",
     items: [
+      "Retour périmés : les lots livrés au client et la liste des articles ne montrent plus que les produits de vente (référence en 1… et Type de produit « Produit vente ») — plus de testeurs, PLV, cabine…",
       "Retour périmés : les lots livrés au client et la liste des articles sont triés par code article. Nouvelle case « Articles archivés » (non cochée par défaut) : les articles archivés ne sont affichés que si on la coche.",
       "Préparer le RDV / Mes MEA : colonnes « Achats N-1 » et « Achats N » retirées du tableau et du BDC Excel — reste la « Moy. 4 mois » (base de la proposition) à l'écran.",
       "Retour périmés : la commande de périmés est créée avec le Type de commande « Geste Co », la Note interne « GESTE CO PERIMES » et l'étiquette « Geste Co Périmés » (créée dans Odoo si elle n'existe pas). L'étiquette « Reprise périmés » n'est plus posée.",

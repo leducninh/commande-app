@@ -1,6 +1,7 @@
 "use client";
 import { useState, useEffect } from "react";
 import * as odoo from "@/lib/odoo";
+import { optionalProductFields } from "@/lib/productFields";
 import { runOrQueue } from "@/lib/offlineTasks";
 import * as sync from "@/lib/sync";
 import * as perimes from "@/lib/perimes";
@@ -46,6 +47,35 @@ function OdooLink({ session, id, label }: { session: odoo.OdooSession; id?: numb
 }
 
 type Mode = "return" | "exchange";
+
+// Les deux listes (lots livrés, articles) ne montrent que les PRODUITS DE VENTE :
+// référence en 1… ET Type de produit Odoo = « Produit vente » (21/12/2026).
+// Type lu sur la fiche article quand il manque (lots) ; hors ligne, catalogue en cache.
+const foldTxt = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z]/g, "");
+const typeLabel = (p: any) => Array.isArray(p?.x_type_de_produit_id) ? String(p.x_type_de_produit_id[1] || "") : "";
+async function saleOnly<T>(session: odoo.OdooSession, items: T[], productOf: (x: T) => any): Promise<T[]> {
+  const coded = items.filter(x => /^1/.test(String(productOf(x)?.default_code || "").trim()) || productOf(x)?.default_code == null);
+  const need = Array.from(new Set(coded.map(x => productOf(x)).filter(p => p?.id && (p.x_type_de_produit_id === undefined || p.default_code == null)).map(p => p.id)));
+  const info = new Map<number, any>();
+  if (need.length) {
+    try {
+      const extra = await optionalProductFields(session);
+      if (extra.includes("x_type_de_produit_id")) {
+        const rows: any[] = await odoo.callMethod(session, "product.product", "search_read", [], {
+          domain: [["id", "in", need]], fields: ["id", "default_code", "x_type_de_produit_id"], context: { active_test: false } });
+        rows.forEach(r => info.set(r.id, r));
+      }
+    } catch {
+      try { (await sync.getCachedProducts()).forEach((r: any) => { if (need.includes(r.id)) info.set(r.id, r); }); } catch {}
+    }
+  }
+  return coded.filter(x => {
+    const p = { ...productOf(x), ...(info.get(productOf(x)?.id) || {}) };
+    if (!/^1/.test(String(p.default_code || "").trim())) return false;
+    // Type inconnu (champ absent de la base) : la référence en 1… suffit.
+    return p.x_type_de_produit_id === undefined || foldTxt(typeLabel(p)) === "produitvente";
+  });
+}
 
 // Tri par code article (référence), numérique ; sans code en dernier.
 const byCode = (a: any, b: any) => {
@@ -200,7 +230,7 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
       setLotNote("");
       perimes.searchDeliveredLots(session, family, text.trim())
         .then(async raw => {
-          const hits = raw.filter(h => !perimes.isGermanFreebie(h.product));
+          const hits = await saleOnly(session, raw.filter(h => !perimes.isGermanFreebie(h.product)), h => h.product);
           setLotHits(hits);
           if (hits.length) return;
           // Aucun lot livré à ce client : ce lot existe-t-il seulement ?
@@ -230,8 +260,8 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
           }
           // Hors ligne : lots préchargés pour ce client.
           try {
-            const cached = (await perimes.searchCachedLots(client.id, text.trim()))
-              .filter(h => !perimes.isGermanFreebie(h.product));
+            const cached = await saleOnly(session, (await perimes.searchCachedLots(client.id, text.trim()))
+              .filter(h => !perimes.isGermanFreebie(h.product)), h => h.product);
             setLotHits(cached);
             setLotNote(cached.length
               ? "Hors ligne — lots issus du dernier préchargement de cette fiche."
@@ -246,18 +276,19 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
       // Reprise : produits arrêtés (archivés / plus en vente) compris — un périmé
       // peut être un article qui n'est plus au catalogue. Échange : vente seulement.
       const t = text.trim();
+      const typeF = (await optionalProductFields(session).catch(() => [] as string[])).includes("x_type_de_produit_id") ? ["x_type_de_produit_id"] : [];
       const r = mode === "return"
         ? await odoo.callMethod(session, "product.product", "search_read", [], {
-            domain: ["|", ["name", "ilike", t], ["default_code", "ilike", t]],
-            fields: ["id", "name", "default_code", "lst_price", "product_tmpl_id", "active"], limit: 60, order: "name",
+            domain: ["&", ["default_code", "=like", "1%"], "|", ["name", "ilike", t], ["default_code", "ilike", t]],
+            fields: ["id", "name", "default_code", "lst_price", "product_tmpl_id", "active", ...typeF], limit: 120, order: "default_code",
             context: { active_test: false } })
         : await odoo.searchRead(session, "product.product",
             ["&", ["sale_ok", "=", true], "|", ["name", "ilike", t], ["default_code", "ilike", t]],
             ["id", "name", "default_code", "lst_price", "product_tmpl_id"], 30, "name");
       // Triés par code article (21/12/2026).
-      setResults(r.filter((p: any) => !perimes.isGermanFreebie(p)).sort(byCode).slice(0, 60));
+      setResults((await saleOnly(session, r.filter((p: any) => !perimes.isGermanFreebie(p)), (p: any) => p)).sort(byCode).slice(0, 60));
     } catch {
-      try { setResults((await sync.searchCachedProducts(text.trim(), 30)).filter(p => !perimes.isGermanFreebie(p)).sort(byCode)); }
+      try { setResults((await saleOnly(session, (await sync.searchCachedProducts(text.trim(), 60)).filter(p => !perimes.isGermanFreebie(p)), (p: any) => p)).sort(byCode)); }
       catch { setResults([]); }
     }
     setSearching(false);
