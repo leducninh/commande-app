@@ -262,7 +262,7 @@ export default function OfflineBar({
       {showPanel && (
         <div className="ov"
           onClick={() => setShowPanel(false)}
-          style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.4)", zIndex: floating ? 2147481500 : 300, display: "flex", alignItems: floating ? "flex-end" : "flex-start", justifyContent: floating ? "flex-start" : "flex-end", fontFamily: "'DM Sans', sans-serif" }}>
+          style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.4)", zIndex: 2147481500, display: "flex", alignItems: floating ? "flex-end" : "flex-start", justifyContent: floating ? "flex-start" : "flex-end", fontFamily: "'DM Sans', sans-serif" }}>
           <div
             onClick={e => e.stopPropagation()}
             style={{ width: 440, maxWidth: "94vw", maxHeight: "84vh", ...(floating

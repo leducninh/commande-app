@@ -8,7 +8,7 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     date: "2026-12-21",
     items: [
-      "Pastille réseau (En ligne / Hors ligne · données du … / Odoo injoignable) : au même endroit sur toutes les pages, en bas à gauche, y compris par-dessus les écrans plein écran (Mes MEA, Périmés, tableau de bord…). Elle remplace l'ancienne pastille de l'en-tête et l'indicateur hors ligne du bas.",
+      "Pastille réseau (En ligne / Hors ligne · données du … / Odoo injoignable) : au même endroit sur tous les écrans, en haut à droite, juste à gauche du bouton Déconnexion (accueil, saisie, Mes MEA, tableau de bord, préparation de RDV…). L'indicateur hors ligne du bas est retiré.",
       "Hors ligne, liste « Télécharger » : ligne « Automatique : … » (pas encore lancé / en cours / dernier passage terminé le …) et, pour chaque élément en échec, « erreur » en rouge avec la cause. Ouvrir la liste en ligne lance aussitôt le téléchargement automatique s'il reste des éléments à faire aujourd'hui.",
       "Hors ligne, liste « Télécharger » : la colonne « Dernière mise à jour » compte aussi les pages consultées en ligne (catalogue, tableau de bord, CA équipes, Mes MEA, calendrier, documents, commandes portail, messages, signatures) — avant, seuls les téléchargements étaient datés, d'où « jamais » alors que les données étaient là.",
       "Hors ligne : le téléchargement automatique démarre 5 s après l'ouverture et passe les pages d'abord (rapides), puis le catalogue, puis l'historique des clients ; la liste « Télécharger » se met à jour en direct (« en cours… », puis la date). Nouveau lien « Effacer tous les téléchargements » (avec confirmation) pour réinitialiser le mode hors ligne — la file d'envoi est conservée.",

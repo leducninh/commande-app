@@ -4,7 +4,7 @@ import * as odoo from "@/lib/odoo";
 import LoginScreen from "@/components/LoginScreen";
 import OrderScreen from "@/components/OrderScreen";
 import TestEnvBanner from "@/components/TestEnvBanner";
-import OfflineBar from "@/components/OfflineBar";
+import { FlowContext } from "@/lib/flowContext";
 import { initIncomingFiles } from "@/lib/incomingFile";
 import { registerServiceWorker } from "@/lib/serviceWorker";
 import { versionLabel, APP_VERSION } from "@/components/VersionFooter";
@@ -266,7 +266,9 @@ export default function HomePage() {
   return (
     <ErrorBoundary>
       {session ? (
-        <OrderScreen session={session} onBack={handleLogout} onToast={toast} />
+        <FlowContext.Provider value={{ session, toast }}>
+          <OrderScreen session={session} onBack={handleLogout} onToast={toast} />
+        </FlowContext.Provider>
       ) : IS_ODOO ? (
         <OdooOfflineNoSession />
       ) : (
@@ -274,8 +276,6 @@ export default function HomePage() {
       )}
       <ToastStack toasts={toasts} onDismiss={dismissToast} />
       {session && <TestEnvBanner url={session.config?.url} db={session.config?.db} />}
-      {/* Pastille réseau : même place sur toutes les pages (en bas à gauche) */}
-      {session && <OfflineBar session={session} onToast={toast} floating />}
       {showSplash && <Splash name={session?.name} hiding={splashHiding} />}
     </ErrorBoundary>
   );
