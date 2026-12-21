@@ -1150,7 +1150,7 @@ export interface RepriseResult {
 
 // Commande de périmés : Type de commande « Geste Co » et Note interne
 // « Geste Co Périmés » (champs repérés par libellé, cf. orderMeta) — 21/12/2026.
-export const GESTE_CO_NOTE = "Geste Co Périmés";
+export const GESTE_CO_NOTE = "GESTE CO PERIMES";
 async function gesteCoFields(session: odoo.OdooSession): Promise<Record<string, any>> {
   const meta = await orderMeta(session).catch(e => { if (odoo.isNetworkError(e)) throw e; return null; });
   if (!meta) return {};
@@ -1415,9 +1415,8 @@ const TAG_PATTERNS: { label: string; match: RegExp; create?: boolean }[] = [
   { label: "Geste Co Périmés", match: /geste\s*co.*p[ée]rim/i, create: true },
   // « Validé DC » n'est PLUS posé d'office (demande du 11/12/2026) : le DC le
   // met dans Odoo quand le BC est complet.
-  // Étiquette du rapport des périmés (écran « Périmés » + export Excel) : c'est
-  // par elle qu'on filtre les BC de reprise. Créée si elle n'existe pas encore.
-  { label: REPRISE_TAG, match: /^reprise\s*p[ée]rim[ée]?s?$/i, create: true },
+  // « Reprise périmés » n'est PLUS posée (21/12/2026) : le rapport des périmés
+  // retrouve les BC par leur référence client PERIM- (lib/perimesReport).
 ];
 
 let _perimeTagCache: { ids: number[]; missing: string[] } | undefined;
