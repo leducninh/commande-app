@@ -181,11 +181,15 @@ export const namePct = (n: string) => Number(((/(\d+(?:[.,]\d+)?)\s*%\s*(?:de\s+
 // (« ----- Éléments de PLV … ----- », S01/S02), testeurs, PLV et kits ne le sont pas.
 export const isSaleProduct = (p: any) => /^1/.test(String(p?.default_code || "").trim()) && !/^\s*[-–—]{3,}/.test(String(p?.name || ""));
 
-// Variantes d'une MEA = ses modèles de devis ACTIFS uniquement (les archivés ne
-// servent qu'à dater la MEA et à la retrouver). Un même nom n'est gardé qu'une
+// Variantes d'une MEA = ses modèles de devis ACTIFS ; s'il n'y en a aucun, ses
+// modèles archivés (sinon les archivés ne servent qu'à dater la MEA). Un même nom n'est gardé qu'une
 // fois (le plus récent).
 export function variantTemplates(templates: any[], c: MeaCampaign): any[] {
-  const pool = templatesOf(templates, c).filter(t => t.active !== false).sort((a, b) => b.id - a.id);
+  // Aucun modèle actif (MEA terminée, déjà faite par le client…) : on prend les
+  // modèles ARCHIVÉS de la MEA (21/12/2026) — avant : « Aucun modèle de devis ».
+  const all = templatesOf(templates, c);
+  const active = all.filter(t => t.active !== false);
+  const pool = (active.length ? active : all).sort((a, b) => b.id - a.id);
   const seen = new Set<string>();
   return pool.filter(t => { const k = fold(String(t.name || "")); if (seen.has(k)) return false; seen.add(k); return true; });
 }
