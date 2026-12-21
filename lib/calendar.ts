@@ -12,6 +12,12 @@ export function eventOnDay(e: any, d: Date): boolean {
 
 export const ALLDAY_FIELDS = ["allday", "start_date", "stop_date"];
 
+// Palette Odoo (o_color_1 … o_color_11) des étiquettes de RDV (calendar.event.type.color).
+export const ODOO_COLORS: Record<number, string> = {
+  1: "#F06050", 2: "#F4A460", 3: "#F7CD1F", 4: "#6CC1ED", 5: "#814968", 6: "#EB7E7F",
+  7: "#2C8397", 8: "#475577", 9: "#D6145F", 10: "#30C381", 11: "#9365B8",
+};
+
 // Client lié au RDV (« document lié » d'Odoo, posé par AppointmentModal).
 // res_model peut revenir vide quand Odoo ne garde que res_model_id : un res_id
 // seul vient alors forcément de l'app, qui ne lie que des fiches client.

@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useState } from "react";
 import * as odoo from "@/lib/odoo";
 import { GLASS, GLASS_PILL } from "@/components/glass";
-import { eventOnDay, ALLDAY_FIELDS, linkedPartnerId } from "@/lib/calendar";
+import { eventOnDay, ALLDAY_FIELDS, linkedPartnerId, ODOO_COLORS } from "@/lib/calendar";
 
 const C = {
   text: "#0f172a", textSec: "#334155", muted: "#64748b", faint: "#94a3b8",
@@ -33,6 +33,13 @@ export default function AgendaGlass({ session, onOpenPlanning, onOpenClient, onO
   const view = "week" as "week" | "month";
   const offset = 0;
   const [selected] = useState(() => new Date());
+  // Étiquettes Odoo des RDV (nom + couleur de la palette Odoo), comme le Calendrier.
+  const [tags, setTags] = useState<Map<number, { name: string; color: string | undefined }>>(new Map());
+  useEffect(() => {
+    odoo.searchRead(session, "calendar.event.type", [], ["id", "color", "name"], 500)
+      .then((rows: any[]) => setTags(new Map(rows.map(r => [r.id, { name: String(r.name || ""), color: ODOO_COLORS[Number(r.color) || 0] }]))))
+      .catch(() => {});
+  }, [session]);
   const [events, setEvents] = useState<any[]>([]);
   const [state, setState] = useState<"loading" | "ok" | "offline">("loading");
   const [reloadKey, setReloadKey] = useState(0);
@@ -63,7 +70,7 @@ export default function AgendaGlass({ session, onOpenPlanning, onOpenClient, onO
       const end = new Date(days[days.length - 1]); end.setDate(end.getDate() + 1);
       try {
         const domain = [["user_id", "=", session.uid], ["start", "<", toOdoo(end)], ["stop", ">=", toOdoo(days[0])], ["active", "in", [true, false]]];
-        const BASE = ["id", "name", "start", "stop", ...ALLDAY_FIELDS, "location", "x_studio_annul", "active"];
+        const BASE = ["id", "name", "start", "stop", "categ_ids", ...ALLDAY_FIELDS, "location", "x_studio_annul", "active"];
         // res_model / res_id = client lié au RDV (cf. AppointmentModal) ; repli
         // sans ces champs s'ils n'existent pas sur l'instance.
         let rows: any[];
@@ -136,9 +143,21 @@ export default function AgendaGlass({ session, onOpenPlanning, onOpenClient, onO
                     <span style={{ display: "block", fontSize: isNext ? 15.5 : 13.5, fontWeight: 700, color: C.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" as const, textDecoration: off ? "line-through" : "none" }}>
                       {p ? p.name : (e.allday && e.location) || e.name}
                     </span>
-                    <span style={{ display: "block", fontSize: 11.5, color: C.muted, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" as const }}>
-                      {p ? [p.city, e.name].filter(Boolean).join(" · ") : e.location || ""}
-                    </span>
+                    {(() => {
+                      const et = ((e.categ_ids || []) as number[]).map(id => tags.get(id)).filter(Boolean) as { name: string; color?: string }[];
+                      return (
+                        <span style={{ display: "flex", alignItems: "center", gap: 5, minWidth: 0, overflow: "hidden", whiteSpace: "nowrap" as const }}>
+                          <span style={{ fontSize: 11.5, color: C.muted, overflow: "hidden", textOverflow: "ellipsis", flexShrink: 1 }}>
+                            {p ? (et.length ? p.city || "" : [p.city, e.name].filter(Boolean).join(" · ")) : e.location || ""}
+                          </span>
+                          {/* Étiquettes du RDV, couleur Odoo, en petit */}
+                          {et.map(t => (
+                            <span key={t.name} style={{ flexShrink: 0, fontSize: 9.5, fontWeight: 700, lineHeight: "15px", padding: "0 6px", borderRadius: 999,
+                              background: t.color ? `${t.color}2e` : "rgba(15,23,42,0.06)", color: t.color ? `color-mix(in srgb, ${t.color} 70%, #000)` : C.muted }}>{t.name}</span>
+                          ))}
+                        </span>
+                      );
+                    })()}
                   </span>
                 </button>
                 {p && !off && addr && (

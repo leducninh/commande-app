@@ -47,7 +47,7 @@ import { descToText, routeUrls, stripRouteLinks } from "@/lib/text";
 import { loadJoinableOrders, linkJoinedOrders } from "@/lib/joinOrders";
 import { loadGiftAccount, autoFreeType, type GiftAccount } from "@/lib/freeType";
 import { dedupeClients, NOT_SUPPLIER, getMineOnly, setMineOnly, mineDomain, isMine, ClientScope, cachedOwnDocsOnly, fetchOwnDocsOnly, scopeDomain, matchesScope, isProspect } from "@/lib/clients";
-import { eventOnDay, ALLDAY_FIELDS, linkedPartnerId } from "@/lib/calendar";
+import { eventOnDay, ALLDAY_FIELDS, linkedPartnerId, ODOO_COLORS } from "@/lib/calendar";
 import { pickClientAmong } from "@/lib/clients";
 import { SHOW_PRODUCT_IMAGES } from "@/lib/features";
 import { asset } from "@/lib/appTarget";
@@ -2647,11 +2647,7 @@ function HomeScreen({ session, onNewOrder, onOpenClient, onToast, initialDate }:
     }
   };
 
-  // Palette Odoo (o_color_1 … o_color_11) : fond clair + texte foncé de la teinte.
-  const ODOO_COLORS: Record<number, string> = {
-    1: "#F06050", 2: "#F4A460", 3: "#F7CD1F", 4: "#6CC1ED", 5: "#814968", 6: "#EB7E7F",
-    7: "#2C8397", 8: "#475577", 9: "#D6145F", 10: "#30C381", 11: "#9365B8",
-  };
+  // Palette Odoo (lib/calendar ODOO_COLORS) : fond clair + texte foncé de la teinte.
   const eventColor = (e: any, idx: number) => {
     const c = ODOO_COLORS[tagColors.get((e.categ_ids || [])[0]) || 0];
     return c ? { bg: `${c}2e`, text: `color-mix(in srgb, ${c} 70%, #000)`, bar: c } : EVENT_COLORS[idx % EVENT_COLORS.length];
