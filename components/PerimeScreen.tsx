@@ -1028,9 +1028,15 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
           </div>
         )}
 
-        {/* Récap + validation */}
+        {/* Récap + validation : onglet Échange seulement. Onglet « Périmés repris » :
+             la valeur reprise (décote appliquée), sans les boutons (21/12/2026). */}
+        {mode === "return" ? (
+          <div style={{ background: "#0f172a", borderRadius: 16, padding: "14px 16px" }}>
+            <Row label="Valeur des périmés repris (décote appliquée)" value={`−${fmt(returnsTotal)}`} color="#fb923c" />
+          </div>
+        ) : (
         <div style={{ background: "#0f172a", borderRadius: 16, padding: "14px 16px" }}>
-          <Row label="Valeur des périmés repris" value={`−${fmt(returnsTotal)}`} color="#fb923c" />
+          <Row label="Valeur des périmés repris (décote appliquée)" value={`−${fmt(returnsTotal)}`} color="#fb923c" />
           <Row label="Produits d'échange" value={fmt(exchangesTotal)} color="#5eead4" />
           {adjustment !== 0 && (
             <Row label={adjustment > 0 ? "Remise sur la reprise (solde à 0)" : "Remise sur l'échange (solde à 0)"}
@@ -1085,6 +1091,7 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
             </div>
           )}
         </div>
+        )}
       </div>
     </div>
   );

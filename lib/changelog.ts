@@ -8,6 +8,7 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     date: "2026-12-21",
     items: [
+      "Retour périmés : dans l'onglet Périmés repris, le récapitulatif n'affiche plus que « Valeur des périmés repris (décote appliquée) » ; le détail (échange, remise, solde) et les boutons Créer le BC / Échanger plus tard / Avoir sont dans l'onglet Échange.",
       "Retour périmés : la zone « Il reste … de reprise — à compléter avec » n'apparaît plus que dans l'onglet Échange, et ne propose que des articles Produit vente. Nouveau bouton « ✨ Proposition IA » : ajoute d'un coup les articles (2 au plus de chacun, selon le stock) dont le total s'approche le plus du reliquat sans le dépasser — avec le moins d'articles possible.",
       "Retour périmés, onglet Échange : la recherche ne propose que les articles actifs, vendables (« Peut être vendu ») et de Type de produit « Produit vente ».",
       "Retour périmés : chaque ligne reprise affiche en rouge, à droite du bouton +, le maximum reprenable sur son lot (« (max 5 reprenables) »). La liste d'articles sous les lots (et sa case « articles archivés ») est masquée pour l'instant : on reprend depuis les lots livrés au client.",
