@@ -8,6 +8,7 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     date: "2026-12-21",
     items: [
+      "Hors ligne : « Télécharger » (pastille réseau) affiche d'abord la liste des éléments à télécharger — catalogue, tableau de bord, CA équipes, Mes MEA, calendrier, priorités de visite, documents, commandes portail, messages, signatures, rapport périmés, préparation des prochains RDV, historique de mes clients. Tout est coché par défaut, sauf l'historique des clients (long).",
       "Préparer le RDV / Mes MEA : une MEA dont tous les modèles de devis sont archivés (MEA terminée, déjà faite…) utilise ses modèles archivés — produits, paliers et BDC s'affichent au lieu de « Aucun modèle de devis pour cette offre ».",
       "Note client : « Annuler » devient « Fermer » ; « Enregistrer » ne ferme plus la fenêtre — les notes affichées sont rafraîchies et la zone de saisie vidée pour une autre note. Plusieurs notes le même jour sont regroupées sous une seule date (la plus récente en premier).",
       "Note client : chaque note est datée automatiquement, la date seule en gras et surlignée en jaune (plus de nom ni d'heure).",

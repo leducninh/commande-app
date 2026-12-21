@@ -12,13 +12,33 @@ import { getMineOnly } from "@/lib/clients";
 const toOdoo = (d: Date) => d.toISOString().slice(0, 19).replace("T", " ");
 const UPCOMING_DAYS = 14;   // préparation de RDV / historique des clients vus dans les 14 jours
 
-// full : « Télécharger » à la main → fiche + historique de TOUS mes clients
-// (année en cours). Sinon (rafraîchissement auto) : clients des prochains RDV.
+// Éléments proposés à « Télécharger » (liste à cocher de la pastille réseau).
+// « Historique de mes clients » est long : décoché par défaut (21/12/2026).
+// « catalogue » est géré par lib/sync.preloadCatalog (articles, clients, tarifs, offres).
+export const OFFLINE_ITEMS: { id: string; label: string; on: boolean }[] = [
+  { id: "catalogue", label: "Catalogue, clients, tarifs et offres", on: true },
+  { id: "Tableau de bord", label: "Tableau de bord", on: true },
+  { id: "CA équipes", label: "CA équipes", on: true },
+  { id: "Mes MEA", label: "Mes MEA", on: true },
+  { id: "Calendrier", label: "Calendrier (−12 à +4 mois)", on: true },
+  { id: "Priorités de visite", label: "Priorités de visite", on: true },
+  { id: "Documents", label: "Documents", on: true },
+  { id: "Commandes portail", label: "Commandes portail", on: true },
+  { id: "Messages", label: "Messages", on: true },
+  { id: "Signatures", label: "Signatures", on: true },
+  { id: "Rapport périmés", label: "Rapport périmés", on: true },
+  { id: "Préparation des prochains RDV", label: "Préparation des RDV des 14 prochains jours", on: true },
+  { id: "Historique de mes clients", label: "Historique de mes clients (long)", on: false },
+];
+
+// only : éléments cochés (sans « catalogue ») ; absent = tous sauf l'historique.
+// Historique : fiche + historique de TOUS mes clients (année en cours).
 const MAX_CLIENTS = 300;
-export async function preloadOffline(session: odoo.OdooSession, onProgress?: (p: SyncProgress) => void, opts: { full?: boolean } = {}): Promise<{ errors: string[] }> {
+export async function preloadOffline(session: odoo.OdooSession, onProgress?: (p: SyncProgress) => void, opts: { full?: boolean; only?: string[] } = {}): Promise<{ errors: string[] }> {
   const errors: string[] = [];
   const steps: [string, () => Promise<any>][] = [];
-  const add = (label: string, fn: () => Promise<any>) => steps.push([label, fn]);
+  const wanted = (label: string) => opts.only ? opts.only.includes(label) : label !== "Historique de mes clients" || !!opts.full;
+  const add = (label: string, fn: () => Promise<any>) => { if (wanted(label)) steps.push([label, fn]); };
 
   // Écrans « tableau de bord ».
   add("Tableau de bord", async () => (await import("@/lib/salesStats")).loadSalesStats(session));
@@ -74,7 +94,7 @@ export async function preloadOffline(session: odoo.OdooSession, onProgress?: (p:
   });
   // Fiche + historique (commandes, factures, palmarès, MEA, gratuités) de tous
   // mes clients, par ordre de CA N-1 — 3 clients à la fois.
-  if (opts.full) add("Historique de mes clients", async () => {
+  add("Historique de mes clients", async () => {
     const clients: any[] = await odoo.searchRead(session, "res.partner",
       [["user_id", "=", session.uid], ["customer_rank", ">", 0], ["parent_id", "=", false], ["active", "=", true]],
       CLIENT_FIELDS, MAX_CLIENTS, "x_ca_n_1 desc");

@@ -18,7 +18,7 @@ import * as sync from "@/lib/sync";
 import { getQueuedOrders, deleteQueuedOrder, QueuedOrder } from "@/lib/localdb";
 import { SHOW_PRODUCT_IMAGES } from "@/lib/features";
 import { oldestServed, resetServed } from "@/lib/rpcCache";
-import { preloadOffline } from "@/lib/offlinePreload";
+import { preloadOffline, OFFLINE_ITEMS } from "@/lib/offlinePreload";
 
 function fmtDate(ts?: number): string {
   if (!ts) return "jamais";
@@ -113,18 +113,29 @@ export default function OfflineBar({
     return () => clearTimeout(t);
   }, [usable, odooDown]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // « Télécharger » : d'abord la liste des éléments à cocher (tout coché par
+  // défaut, sauf l'historique des clients, long) — 21/12/2026.
+  const [picking, setPicking] = useState(false);
+  const [picks, setPicks] = useState<Set<string>>(() => new Set(OFFLINE_ITEMS.filter(i => i.on).map(i => i.id)));
+  const openPick = () => { setPicks(new Set(OFFLINE_ITEMS.filter(i => i.on).map(i => i.id))); setPicking(true); };
+
   const doPreload = async () => {
     if (!usable) { onToast?.(online ? "Session Odoo expirée — reconnecte-toi d'abord" : "Connexion requise pour préparer le hors-ligne", "error"); return; }
+    if (!picks.size) { onToast?.("Coche au moins un élément à télécharger", "info"); return; }
+    setPicking(false);
     setPreloadError("");
     setPreloading(true);
     setProgress({ step: "Démarrage", done: 0, total: 5 });
     try {
-      const res = await sync.preloadCatalog(session, setProgress);
-      // Puis les données de TOUTES les pages (tableau de bord, MEA, agenda,
-      // préparation des prochains RDV…) : copiées dans le cache des lectures.
-      const pages = await preloadOffline(session, setProgress, { full: true });
+      const withCatalog = picks.has("catalogue");
+      const res = withCatalog ? await sync.preloadCatalog(session, setProgress) : null;
+      // Puis les pages cochées (tableau de bord, MEA, calendrier…) : copiées
+      // dans le cache des lectures.
+      const only = Array.from(picks).filter(id => id !== "catalogue");
+      const pages = only.length ? await preloadOffline(session, setProgress, { only }) : { errors: [] as string[] };
       try { localStorage.setItem("flow_pages_preload_at", String(Date.now())); } catch {}
       if (pages.errors.length) onToast?.(`Hors-ligne : ${pages.errors.length} écran(s) non préchargé(s) — ${pages.errors[0]}`, "error");
+      if (!res) { onToast?.(`Hors-ligne prêt : ${only.length} élément(s) téléchargé(s)`, "success"); await refreshStatus(); return; }
       // Rend visible un éventuel échec du chargement MEA (au lieu de l'ignorer).
       if (res.meaError) onToast?.("MEA non chargées : " + res.meaError, "error");
       if (SHOW_PRODUCT_IMAGES) {
@@ -260,10 +271,35 @@ export default function OfflineBar({
                     {progress ? `${progress.step} — ${progress.done}/${progress.total}` : `Dernière mise à jour : ${fmtDate(lastSync)}`}
                   </div>
                 </div>
-                <button onClick={doPreload} disabled={preloading || !usable} style={btnStyle(preloading || !usable)}>
-                  {preloading ? "Téléchargement…" : "Télécharger"}
+                <button onClick={() => picking ? setPicking(false) : openPick()} disabled={preloading || !usable} style={btnStyle(preloading || !usable)}>
+                  {preloading ? "Téléchargement…" : picking ? "Annuler" : "Télécharger"}
                 </button>
               </div>
+              {/* Éléments à télécharger : tout coché sauf l'historique des clients */}
+              {picking && !preloading && (
+                <div style={{ marginTop: 10, padding: "8px 10px", background: "#fff", border: "1px solid #e2e8f0", borderRadius: 10 }}>
+                  <div style={{ display: "flex", alignItems: "center", marginBottom: 4 }}>
+                    <span style={{ flex: 1, fontSize: 11.5, fontWeight: 700, color: "#64748b" }}>À télécharger</span>
+                    <button onClick={() => setPicks(p => p.size === OFFLINE_ITEMS.length ? new Set() : new Set(OFFLINE_ITEMS.map(i => i.id)))}
+                      style={{ background: "none", border: "none", cursor: "pointer", fontSize: 11.5, fontWeight: 700, color: "#0f766e", fontFamily: "inherit" }}>
+                      {picks.size === OFFLINE_ITEMS.length ? "Tout décocher" : "Tout cocher"}
+                    </button>
+                  </div>
+                  <div style={{ maxHeight: 220, overflowY: "auto" }}>
+                    {OFFLINE_ITEMS.map(i => (
+                      <label key={i.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "4px 0", fontSize: 12.5, color: "#334155", cursor: "pointer" }}>
+                        <input type="checkbox" checked={picks.has(i.id)} style={{ width: 16, height: 16, accentColor: "#0d9488" }}
+                          onChange={e => setPicks(p => { const n = new Set(p); e.target.checked ? n.add(i.id) : n.delete(i.id); return n; })} />
+                        {i.label}
+                      </label>
+                    ))}
+                  </div>
+                  <button onClick={doPreload} disabled={!picks.size}
+                    style={{ ...btnStyle(!picks.size), width: "100%", marginTop: 8 }}>
+                    Lancer le téléchargement ({picks.size})
+                  </button>
+                </div>
+              )}
               {preloading && progress && progress.total > 0 && (
                 <div style={{ marginTop: 8, height: 6, background: "#e2e8f0", borderRadius: 999, overflow: "hidden" }}>
                   <div style={{ width: `${pct}%`, height: "100%", background: "#0d9488", borderRadius: 999, transition: "width 0.4s cubic-bezier(0.22,1,0.36,1)" }} />
