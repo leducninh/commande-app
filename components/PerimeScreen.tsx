@@ -47,6 +47,13 @@ function OdooLink({ session, id, label }: { session: odoo.OdooSession; id?: numb
 
 type Mode = "return" | "exchange";
 
+// Tri par code article (référence), numérique ; sans code en dernier.
+const byCode = (a: any, b: any) => {
+  const x = String(a?.default_code || "").trim(), y = String(b?.default_code || "").trim();
+  if (!x || !y) return x ? -1 : y ? 1 : 0;
+  return x.localeCompare(y, "fr", { numeric: true });
+};
+
 export default function PerimeScreen({ session, client, priceItems, freeTypes, onToast, onDone, onOpenReport }: {
   session: odoo.OdooSession;
   client: any;
@@ -65,6 +72,8 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
   const [submitting, setSubmitting] = useState(false);
   const [lotLoading, setLotLoading] = useState<number | null>(null);
   const [lotHits, setLotHits] = useState<perimes.LotHit[]>([]);
+  // Liste des articles : archivés masqués par défaut (case « Articles archivés »).
+  const [showArchived, setShowArchived] = useState(false);
   // "" = rien à dire. Sinon message explicite : lot inconnu, jamais livré ici,
   // ou refus Odoo. Ne JAMAIS avaler l'erreur en silence — sans ça, impossible de
   // distinguer « pas de résultat » de « la requête a planté ».
@@ -177,6 +186,7 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
   // la valeur technique diffère d'une instance à l'autre.
   const perimeType = freeTypes.find(t => /p[ée]rim/i.test(t.label))?.value;
 
+  const shownResults = mode === "return" && !showArchived ? results.filter(p => p.active !== false) : results;
   const repName = session.name || "Commercial";
   const locationLabel = perimes.rebutLocationName(repName);
 
@@ -244,13 +254,10 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
         : await odoo.searchRead(session, "product.product",
             ["&", ["sale_ok", "=", true], "|", ["name", "ilike", t], ["default_code", "ilike", t]],
             ["id", "name", "default_code", "lst_price", "product_tmpl_id"], 30, "name");
-      // Articles de vente (référence 1…) d'abord, puis le reste (cabine, testeurs…) ;
-      // actifs avant arrêtés.
-      const rank = (p: any) => (/^1/.test(String(p.default_code || "")) ? 0 : 2) + (p.active === false ? 1 : 0);
-      setResults(r.filter((p: any) => !perimes.isGermanFreebie(p))
-        .sort((a: any, b: any) => rank(a) - rank(b) || String(a.name).localeCompare(String(b.name), "fr")).slice(0, 40));
+      // Triés par code article (21/12/2026).
+      setResults(r.filter((p: any) => !perimes.isGermanFreebie(p)).sort(byCode).slice(0, 60));
     } catch {
-      try { setResults((await sync.searchCachedProducts(text.trim(), 30)).filter(p => !perimes.isGermanFreebie(p))); }
+      try { setResults((await sync.searchCachedProducts(text.trim(), 30)).filter(p => !perimes.isGermanFreebie(p)).sort(byCode)); }
       catch { setResults([]); }
     }
     setSearching(false);
@@ -622,7 +629,7 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
           </div>
         )}
 
-        {!searching && q.trim().length >= 2 && results.length === 0 && lotHits.length === 0 && !lotNote && (
+        {!searching && q.trim().length >= 2 && shownResults.length === 0 && lotHits.length === 0 && !lotNote && (
           <div style={{ fontSize: 12, color: C.muted, padding: "6px 2px", marginBottom: 8 }}>
             Aucun produit ne correspond à « {q.trim()} ».
           </div>
@@ -634,7 +641,7 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
               Lots livrés à ce client
             </div>
             <div style={{ display: "flex", flexDirection: "column" as const, gap: 5, maxHeight: 200, overflowY: "auto" as const }}>
-              {lotHits.map(h => (
+              {[...lotHits].sort((a, b) => byCode(a.product, b.product)).map(h => (
                 <button key={`${h.product.id}-${h.lot}`} onClick={() => addFromLot(h)}
                   style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", background: C.greenSoft, border: `1px solid ${C.green}44`, borderRadius: 10, cursor: "pointer", fontFamily: "inherit", textAlign: "left" as const }}>
                   <div style={{ flex: 1, minWidth: 0 }}>
@@ -667,9 +674,17 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
           </div>
         )}
 
-        {results.length > 0 && (
+        {/* Filtre « Articles archivés » (non coché par défaut) — reprise seulement :
+             l'échange ne propose que des articles en vente. */}
+        {mode === "return" && results.length > 0 && (
+          <label style={{ display: "inline-flex", alignItems: "center", gap: 7, margin: "0 2px 8px", fontSize: 12.5, fontWeight: 600, color: C.textSec, cursor: "pointer" }}>
+            <input type="checkbox" checked={showArchived} onChange={e => setShowArchived(e.target.checked)} style={{ width: 16, height: 16, accentColor: C.teal, cursor: "pointer" }} />
+            Articles archivés{results.some(p => p.active === false) ? ` (${results.filter(p => p.active === false).length})` : ""}
+          </label>
+        )}
+        {shownResults.length > 0 && (
           <div style={{ display: "flex", flexDirection: "column" as const, gap: 5, marginBottom: 14, maxHeight: 220, overflowY: "auto" as const }}>
-            {results.map(p => (
+            {shownResults.map(p => (
               <button key={p.id} onClick={() => addProduct(p)}
                 style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", background: C.white, border: `1px solid ${C.border}`, borderRadius: 10, cursor: "pointer", fontFamily: "inherit", textAlign: "left" as const }}>
                 <div style={{ flex: 1, minWidth: 0 }}>
