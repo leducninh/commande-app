@@ -140,10 +140,11 @@ export default function ClientNoteModal({ session, client, onClose: onCloseProp,
     setSaving(true);
     try {
       if (recording) stopDictation();
-      // Ajoutée en tête des Notes DC, datée et signée.
+      // Ajoutée en tête des Notes DC, avec la DATE seule, en gras et surlignée
+      // en jaune (sans nom ni heure — 21/12/2026).
       const now = new Date();
-      const stamp = `${now.toLocaleDateString("fr-FR")} ${now.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}`;
-      const html = `<p><strong>${stamp} — ${escapeHtml(session.name || "")}</strong><br/>`
+      const stamp = now.toLocaleDateString("fr-FR");
+      const html = `<p><strong><mark style="background-color:#fef08a">${stamp}</mark></strong><br/>`
         + `${noteToHtml(text.trim())}</p>`;
       try {
         await sync.prependHtmlField(session, "res.partner", client.id, sync.CLIENT_NOTES_FIELD, html);
