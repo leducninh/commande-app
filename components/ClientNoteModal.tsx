@@ -194,7 +194,7 @@ export default function ClientNoteModal({ session, client, onClose: onCloseProp,
           ) : pastNotes ? (
             <div style={{ marginBottom: 16 }}>
               <div style={{ fontSize: 11, fontWeight: 700, color: C.muted, textTransform: "uppercase" as const, letterSpacing: "0.05em", marginBottom: 8 }}>Notes DC</div>
-              <div style={{ background: C.bg, borderRadius: 10, padding: "10px 12px", maxHeight: 200, overflowY: "auto" as const, fontSize: 12.5, color: C.textSec, lineHeight: 1.5 }}>
+              <div style={{ background: C.bg, borderRadius: 10, padding: "10px 12px", maxHeight: 110, overflowY: "auto" as const, fontSize: 12.5, color: C.textSec, lineHeight: 1.5 }}>
                 <SafeHtml html={pastNotes} />
               </div>
             </div>
@@ -212,7 +212,7 @@ export default function ClientNoteModal({ session, client, onClose: onCloseProp,
               value={text}
               onChange={e => setText(e.target.value)}
               placeholder="Compte rendu de visite, informations utiles sur ce client…"
-              rows={5}
+              rows={3}
               style={{ width: "100%", boxSizing: "border-box" as const, padding: "12px 14px", paddingRight: speechSupported ? 48 : 14, border: `1.5px solid ${recording ? C.teal : C.border}`, borderRadius: 12, fontSize: 14, fontFamily: "inherit", color: C.text, outline: "none", resize: "vertical" as const }}
             />
             {speechSupported && (
