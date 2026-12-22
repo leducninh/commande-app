@@ -10,7 +10,7 @@ import { useEffect, useState } from "react";
 import * as odoo from "@/lib/odoo";
 import { FRANCO_HT, SHIPPING_FEE_HT } from "@/lib/franco";
 import { useExit } from "@/components/motion";
-import { giftSummary, giftTone, quotaPct, loadGiftBudget, type GiftLine, type GiftBudget, type GiftBudgetState } from "@/lib/giftBudget";
+import { giftSummary, giftTone, quotaPct, loadGiftBudget, GIFT_PCT_LIMIT, type GiftLine, type GiftBudget, type GiftBudgetState } from "@/lib/giftBudget";
 
 const C = {
   white: "#fff", bg: "#f8fafc", text: "#0f172a", textSec: "#334155", muted: "#94a3b8", border: "#e2e8f0",
@@ -117,8 +117,11 @@ export default function OrderCheck({ session, client, netTotal, gifts, editOrder
         <Row tone={giftTone(g.count, pct, budget)} title="Gratuités">
           {g.count === 0 ? "Aucune gratuité." : <>
             {g.count} article{g.count > 1 ? "s" : ""} offert{g.count > 1 ? "s" : ""} · valeur catalogue {eur(g.value)}
-            <br />Prix d&apos;achat <strong>{eur(g.cost)}</strong>
-            {pct != null && typeof budget === "object" && "budget" in budget && <> · <strong>{pctText(pct)}</strong> du quota de {budget.month_label} ({eur(monthQuota)})</>}
+            {/* Au-delà de 2 % du quota du mois : ligne en orange */}
+            <br /><span style={{ color: pct != null && pct > GIFT_PCT_LIMIT ? C.orange : undefined, fontWeight: pct != null && pct > GIFT_PCT_LIMIT ? 700 : undefined }}>
+              Prix d&apos;achat <strong>{eur(g.cost)}</strong>
+              {pct != null && typeof budget === "object" && "budget" in budget && <> · <strong>{pctText(pct)}</strong> du quota de {budget.month_label} ({eur(monthQuota)})</>}
+            </span>
             {g.noCost > 0 && <span style={{ color: C.muted }}> ({g.noCost} sans prix d&apos;achat dans Odoo, compté{g.noCost > 1 ? "s" : ""} 0 €)</span>}
             {g.offersCount > 0 && <><br />Gratuités des offres = <strong>{eur(g.offersValue)}</strong></>}
             {g.plvCount > 0 && <><br />PLV offerte{g.plvCount > 1 ? "s" : ""} : {g.plvCount} · coût <strong>{eur(g.plvCost)}</strong>
