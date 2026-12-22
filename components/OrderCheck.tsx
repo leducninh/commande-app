@@ -112,8 +112,9 @@ export default function OrderCheck({ session, client, netTotal, gifts, editOrder
 
         <Row tone={giftTone(g.count, g.pct, budget)} title="Gratuités">
           {g.count === 0 ? "Aucune gratuité." : <>
-            {g.count} article{g.count > 1 ? "s" : ""} offert{g.count > 1 ? "s" : ""} · valeur catalogue <strong>{eur(g.value)}</strong>
-            {g.pct != null && <> · <strong>{pctText(g.pct)}</strong> de la commande</>}
+            {g.count} article{g.count > 1 ? "s" : ""} offert{g.count > 1 ? "s" : ""} · valeur catalogue {eur(g.value)}
+            <br />Prix d&apos;achat <strong>{eur(g.cost)}</strong>{g.pct != null && <> · <strong>{pctText(g.pct)}</strong> de la commande</>}
+            {g.noCost > 0 && <span style={{ color: C.muted }}> ({g.noCost} sans prix d&apos;achat dans Odoo, compté{g.noCost > 1 ? "s" : ""} 0 €)</span>}
             {g.offersCount > 0 && <><br />Gratuités des offres = <strong>{eur(g.offersValue)}</strong></>}
             {g.plvCount > 0 && <><br />PLV offerte{g.plvCount > 1 ? "s" : ""} : {g.plvCount} · coût <strong>{eur(g.plvCost)}</strong>
               {g.plvNoCost > 0 && <span style={{ color: C.muted }}> ({g.plvNoCost} sans prix d&apos;achat dans Odoo)</span>}</>}

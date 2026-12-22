@@ -21,12 +21,15 @@ const units = (ls: GiftLine[]) => ls.reduce((s, l) => s + l.qty, 0);
 // Une PLV n'a souvent pas de prix catalogue : elle compte alors à son prix d'achat.
 const valueOf = (l: GiftLine) => l.qty * (l.list || l.cost || 0);
 
+// Pourcentage de la commande calculé sur le PRIX D'ACHAT des gratuités (22/12/2026),
+// comme le budget Odoo ; un article sans prix d'achat compte 0 € (signalé).
 export function giftSummary(lines: GiftLine[], netTotal: number) {
   const value = r2(lines.reduce((s, l) => s + valueOf(l), 0));
+  const cost = r2(lines.reduce((s, l) => s + l.qty * (l.cost || 0), 0));
   const plv = lines.filter(l => l.plv), offers = lines.filter(l => l.offer);
   return {
-    count: units(lines), value,
-    pct: netTotal > 0 ? (value / netTotal) * 100 : null,
+    count: units(lines), value, cost, noCost: units(lines.filter(l => !l.cost)),
+    pct: netTotal > 0 ? (cost / netTotal) * 100 : null,
     plvCount: units(plv), plvCost: r2(plv.reduce((s, l) => s + l.qty * (l.cost || 0), 0)),
     plvNoCost: units(plv.filter(l => !l.cost)),
     offersCount: units(offers), offersValue: r2(offers.reduce((s, l) => s + valueOf(l), 0)),
