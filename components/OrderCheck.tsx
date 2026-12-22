@@ -10,7 +10,7 @@ import { useEffect, useState } from "react";
 import * as odoo from "@/lib/odoo";
 import { FRANCO_HT, SHIPPING_FEE_HT } from "@/lib/franco";
 import { useExit } from "@/components/motion";
-import { giftSummary, giftTone, loadGiftBudget, type GiftLine, type GiftBudget, type GiftBudgetState } from "@/lib/giftBudget";
+import { giftSummary, giftTone, quotaPct, loadGiftBudget, type GiftLine, type GiftBudget, type GiftBudgetState } from "@/lib/giftBudget";
 
 const C = {
   white: "#fff", bg: "#f8fafc", text: "#0f172a", textSec: "#334155", muted: "#94a3b8", border: "#e2e8f0",
@@ -54,7 +54,7 @@ export default function OrderCheck({ session, client, netTotal, gifts, editOrder
   const amountTone = ratio == null ? "muted" : ratio < 0.5 || ratio > 2 ? "orange" : "green";
 
   // Gratuités : contenu figé à l'ouverture (le panier ne bouge pas derrière la fenêtre).
-  const g = giftSummary(gifts, netTotal);
+  const g = giftSummary(gifts);
   const [budget, setBudget] = useState<GiftBudgetState>("loading");
   useEffect(() => {
     let alive = true;
@@ -62,6 +62,10 @@ export default function OrderCheck({ session, client, netTotal, gifts, editOrder
     return () => { alive = false; };
   }, [session, client.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const pctText = (n: number) => `${n.toLocaleString("fr-FR", { maximumFractionDigits: 1 })} %`;
+  // Part de la commande dans le quota du mois (vert ≤ 2 %, cf. giftTone).
+  const pct = quotaPct(budget, g.cost);
+  const monthQuota = typeof budget === "object" && "budget" in budget && budget.budget
+    ? budget.month_quota ?? ((budget.quota || 0) / (budget.month || 12)) : 0;
   const budgetLine = () => {
     if (budget === "loading") return <span style={{ color: C.muted }}>Budget de gratuités : chargement…</span>;
     if (budget === "missing") return <span style={{ color: C.muted }}>Quota de gratuités : à définir.</span>;
@@ -110,10 +114,11 @@ export default function OrderCheck({ session, client, netTotal, gifts, editOrder
                 {amountTone === "orange" && <><br /><strong style={{ color: C.orange }}>Écart important avec l'habitude du client.</strong></>}</>}
         </Row>
 
-        <Row tone={giftTone(g.count, g.pct, budget)} title="Gratuités">
+        <Row tone={giftTone(g.count, pct, budget)} title="Gratuités">
           {g.count === 0 ? "Aucune gratuité." : <>
             {g.count} article{g.count > 1 ? "s" : ""} offert{g.count > 1 ? "s" : ""} · valeur catalogue {eur(g.value)}
-            <br />Prix d&apos;achat <strong>{eur(g.cost)}</strong>{g.pct != null && <> · <strong>{pctText(g.pct)}</strong> de la commande</>}
+            <br />Prix d&apos;achat <strong>{eur(g.cost)}</strong>
+            {pct != null && typeof budget === "object" && "budget" in budget && <> · <strong>{pctText(pct)}</strong> du quota de {budget.month_label} ({eur(monthQuota)})</>}
             {g.noCost > 0 && <span style={{ color: C.muted }}> ({g.noCost} sans prix d&apos;achat dans Odoo, compté{g.noCost > 1 ? "s" : ""} 0 €)</span>}
             {g.offersCount > 0 && <><br />Gratuités des offres = <strong>{eur(g.offersValue)}</strong></>}
             {g.plvCount > 0 && <><br />PLV offerte{g.plvCount > 1 ? "s" : ""} : {g.plvCount} · coût <strong>{eur(g.plvCost)}</strong>

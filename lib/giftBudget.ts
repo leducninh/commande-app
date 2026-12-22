@@ -14,22 +14,20 @@ export interface GiftLine {
   plv: boolean; offer: boolean;
 }
 
-export const GIFT_PCT_LIMIT = 2;   // % de la commande
+export const GIFT_PCT_LIMIT = 2;   // % du quota de gratuités du mois
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const units = (ls: GiftLine[]) => ls.reduce((s, l) => s + l.qty, 0);
 // Une PLV n'a souvent pas de prix catalogue : elle compte alors à son prix d'achat.
 const valueOf = (l: GiftLine) => l.qty * (l.list || l.cost || 0);
 
-// Pourcentage de la commande calculé sur le PRIX D'ACHAT des gratuités (22/12/2026),
-// comme le budget Odoo ; un article sans prix d'achat compte 0 € (signalé).
-export function giftSummary(lines: GiftLine[], netTotal: number) {
+// Prix d'achat des gratuités : un article sans prix d'achat compte 0 € (signalé).
+export function giftSummary(lines: GiftLine[]) {
   const value = r2(lines.reduce((s, l) => s + valueOf(l), 0));
   const cost = r2(lines.reduce((s, l) => s + l.qty * (l.cost || 0), 0));
   const plv = lines.filter(l => l.plv), offers = lines.filter(l => l.offer);
   return {
     count: units(lines), value, cost, noCost: units(lines.filter(l => !l.cost)),
-    pct: netTotal > 0 ? (cost / netTotal) * 100 : null,
     plvCount: units(plv), plvCost: r2(plv.reduce((s, l) => s + l.qty * (l.cost || 0), 0)),
     plvNoCost: units(plv.filter(l => !l.cost)),
     offersCount: units(offers), offersValue: r2(offers.reduce((s, l) => s + valueOf(l), 0)),
@@ -41,23 +39,31 @@ export interface GiftBudget {
   is_test?: boolean; valuation?: "cost" | "list";
   year?: number; month?: number; month_label?: string;
   quota?: number; consumed?: number;   // cumul depuis janvier, hors commande en cours
+  month_quota?: number;                // quota du mois en cours
   amount?: number;                     // commande en cours
   missing_cost?: string[]; over?: boolean; warning?: string;
   savedAt?: number;                    // hors ligne : date de la copie utilisée
 }
 export type GiftBudgetState = GiftBudget | "loading" | "missing" | "offline" | { error: string };
 
-// Couleur de l'encart : vert jusqu'à 2 % ; orange au-dessus de 2 % ET budget
-// dépassé ; neutre au-dessus de 2 % mais dans le budget. Tant que le budget n'est
-// pas connu (module absent, hors ligne…), les 2 % seuls décident.
+// Part de la commande dans le QUOTA DU MOIS (22/12/2026) : gratuités de la
+// commande (valorisées comme le budget Odoo, prix d'achat par défaut) ÷ quota du
+// mois. null : pas de budget connu ou quota du mois à 0.
+export function quotaPct(b: GiftBudgetState, localCost: number): number | null {
+  if (typeof b !== "object" || !("budget" in b) || !b.budget) return null;
+  const monthQuota = b.month_quota ?? ((b.quota || 0) / (b.month || 12));
+  return monthQuota > 0 ? ((b.amount ?? localCost) / monthQuota) * 100 : null;
+}
+
+// Couleur de l'encart : vert jusqu'à 2 % du quota du mois ; orange au-dessus de
+// 2 % ET budget cumulé dépassé ; neutre au-dessus de 2 % dans le budget, ou sans
+// budget connu (pas de quota → pas de pourcentage).
 export function giftTone(count: number, pct: number | null, b: GiftBudgetState): "green" | "orange" | "muted" {
   if (!count) return "green";
-  const known = typeof b === "object" && "budget" in b && !!b.budget;
-  const over = known && !!(b as GiftBudget).over;
+  const over = typeof b === "object" && "budget" in b && !!b.budget && !!b.over;
   if (pct == null) return over ? "orange" : "muted";
   if (pct <= GIFT_PCT_LIMIT) return "green";
-  if (b === "loading") return "muted";
-  return over || !known ? "orange" : "muted";
+  return over ? "orange" : "muted";
 }
 
 const key = (session: odoo.OdooSession, partnerId: number) => `flow_gift_budget_${session.config?.db || ""}_${partnerId}`;

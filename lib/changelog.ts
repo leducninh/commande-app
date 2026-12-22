@@ -8,7 +8,7 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     date: "2026-12-22",
     items: [
-      "Check de la commande, Gratuités (demande de Sissi) : pourcentage calculé sur le prix d'achat des gratuités ; en vert jusqu'à 2 % de la commande, en orange au-delà de 2 % quand le budget gratuités du client est dépassé. Nouvelles lignes « Gratuités des offres = … € » et « PLV offertes : … · coût … € » (les PLV offertes comptent bien dans les gratuités).",
+      "Check de la commande, Gratuités (demande de Sissi) : pourcentage = gratuités de la commande (prix d'achat) ÷ quota de gratuités du mois du client ; en vert jusqu'à 2 % du quota du mois, en orange au-delà de 2 % quand le budget cumulé est dépassé. Nouvelles lignes « Gratuités des offres = … € » et « PLV offertes : … · coût … € » (les PLV offertes comptent bien dans les gratuités).",
       "Check de la commande : budget gratuités du client lu dans le module Odoo « Suivi des budgets gratuités » — consommé depuis janvier, dont cette commande, quota cumulé à fin du mois, reste ou dépassement, message du budget (« Vous avez dépassé votre budget cumulé de coffre DC »). Mêmes règles que le message de la commande dans Odoo ; demande le module de liaison « Flow - Budgets gratuités ».",
     ],
   },
