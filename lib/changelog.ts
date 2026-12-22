@@ -6,6 +6,13 @@ export interface ChangelogEntry { date: string; items: string[] }
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    date: "2026-12-22",
+    items: [
+      "Check de la commande, Gratuités (demande de Sissi) : en vert jusqu'à 2 % de la commande, en orange au-delà de 2 % quand le budget gratuités du client est dépassé. Nouvelles lignes « Gratuités des offres = … € » et « PLV offertes : … · coût … € » (les PLV offertes comptent bien dans les gratuités).",
+      "Check de la commande : budget gratuités du client lu dans le module Odoo « Suivi des budgets gratuités » — consommé depuis janvier, dont cette commande, quota cumulé à fin du mois, reste ou dépassement, message du budget (« Vous avez dépassé votre budget cumulé de coffre DC »). Mêmes règles que le message de la commande dans Odoo ; demande le module de liaison « Flow - Budgets gratuités ».",
+    ],
+  },
+  {
     date: "2026-12-21",
     items: [
       "Retour périmés, avoir : chaque ligne est au prix repris (décote déjà appliquée) avec une remise à 0 % ; la décote reste écrite dans la description.",

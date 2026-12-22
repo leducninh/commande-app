@@ -8,10 +8,11 @@
 //                            n'importe quelle quantité (2, 3, 4…).
 //   • x_offre_produit_id   : offre de l'article (MEA Cures 2026…) → reportée
 //                            dans « Offres commandées » de la commande.
+//   • standard_price       : prix d'achat HT → coût des PLV offertes (Check de la commande).
 //   • x_ppc (Studio)       : prix public conseillé, affiché à titre indicatif.
 import * as odoo from "@/lib/odoo";
 
-const OPTIONAL = ["x_type_de_produit_id", "min_qty", "x_offre_produit_id"];
+const OPTIONAL = ["x_type_de_produit_id", "min_qty", "x_offre_produit_id", "standard_price"];
 const LS_KEY = "wms_product_optional_fields";
 let _extra: string[] | null = null;
 // PPC (prix public conseillé) : champ Studio repéré à son libellé « PPC ».

@@ -47,6 +47,7 @@ import { PriceItem, sortPriceItems, applyPricelist, resolveBaseLists } from "@/l
 import { descToText, routeUrls, stripRouteLinks } from "@/lib/text";
 import { loadJoinableOrders, linkJoinedOrders } from "@/lib/joinOrders";
 import { loadGiftAccount, autoFreeType, type GiftAccount } from "@/lib/freeType";
+import { loadGiftBudget, type GiftLine } from "@/lib/giftBudget";
 import { dedupeClients, NOT_SUPPLIER, getMineOnly, setMineOnly, mineDomain, isMine, ClientScope, cachedOwnDocsOnly, fetchOwnDocsOnly, scopeDomain, matchesScope, isProspect } from "@/lib/clients";
 import { eventOnDay, ALLDAY_FIELDS, linkedPartnerId, ODOO_COLORS } from "@/lib/calendar";
 import { pickClientAmong } from "@/lib/clients";
@@ -2089,6 +2090,7 @@ export default function OrderScreen({ session, onBack, onToast, desktop }: Props
       {step === "catalog" && client && (
         <CatalogStep session={session} loyaltyPrograms={loyaltyPrograms} cart={cart} onQtyChange={setQty} freeItems={freeItems}
           pendingQuote={pendingQuote} onPendingQuoteDone={() => setPendingQuote(null)}
+          editOrderId={editOrder && editOrder.partnerId === client.id ? editOrder.id : undefined}
           onClearCart={group => {
             // Vider le panier (ou une seule MEA) en une fois.
             setCart(prev => group ? Object.fromEntries(Object.entries(prev).filter(([, i]) => i.group !== group)) as Record<number, CartItem> : {});
@@ -3622,6 +3624,7 @@ export async function warmClient(session: odoo.OdooSession, client: any) {
   await Promise.all([readClientStats(session, client.id), readClientOrders(session, client.id), readGiftQuotas(session, client.id)]);
   for (const mode of ["mea", "ranking", "gifts"] as const) await loadClientAnalytics(session, client, mode, y, range);
   await loadInvoices(session, client, y);
+  await loadGiftBudget(session, client.id, []);   // budget gratuités, pour le Check hors ligne
 }
 
 // Onglets Palmarès / MEA / Gratuités de l'historique client : même fonction pour
@@ -4140,7 +4143,8 @@ function ClientHistory({ session, client }: { session: odoo.OdooSession; client:
 // ═══════════════════════════════════════════════════════════════════════════
 // Vue liste du panier : largeurs des colonnes, partagées par l'en-tête et les lignes.
 const LV = { code: 66, ean: 104, qty: 100, brut: 66, remise: 54, net: 66, total: 74, x: 30 };
-function CatalogStep({ session, loyaltyPrograms, cart, onQtyChange, freeItems, onValidate, submitting, note, setNote, client, priceItems, onToast, appliedPromos, giftItems, setGiftItems, freeTypes, eventDiscount, setEventDiscount, shipping, minShipDate, onChangeExpedition, onAddNote, onNoteText, onLineComment, groupDiscounts, setGroupDiscounts, orderType, setOrderType, clientRef, setClientRef, orderSource, setOrderSource, offerIds, setOfferIds, autoOffers, onTemplateApplied, onRenameGroup, onClearCart, pendingQuote, onPendingQuoteDone }: {
+function CatalogStep({ session, loyaltyPrograms, cart, onQtyChange, freeItems, onValidate, submitting, note, setNote, client, priceItems, onToast, appliedPromos, giftItems, setGiftItems, freeTypes, eventDiscount, setEventDiscount, shipping, minShipDate, onChangeExpedition, onAddNote, onNoteText, onLineComment, groupDiscounts, setGroupDiscounts, orderType, setOrderType, clientRef, setClientRef, orderSource, setOrderSource, offerIds, setOfferIds, autoOffers, onTemplateApplied, onRenameGroup, onClearCart, pendingQuote, onPendingQuoteDone, editOrderId }: {
+  editOrderId?: number;   // commande existante en cours de modification
   loyaltyPrograms: loyalty.LoyaltyProgram[];
   onAddNote: (text: string, kind?: "line_note" | "line_section", group?: string) => void;
   onNoteText: (id: number, text: string) => void;
@@ -5059,6 +5063,32 @@ function CatalogStep({ session, loyaltyPrograms, cart, onQtyChange, freeItems, o
   const netTotal = cartTotal - discountTotal;
   const shippingFee = needsShippingFee(netTotal);
   const [showCheck, setShowCheck] = useState<boolean | "validate">(false);
+  // Articles offerts de la commande, pour le Check : cadeaux, gratuités de MEA et de
+  // promo, « BC gratuit » et lignes du panier à 0 €. Même règle que le module Odoo
+  // « Suivi des budgets gratuités » : seules les lignes à 0 € comptent. L'article de
+  // l'offre elle-même (référence 7…) et les séparateurs ne sont pas des cadeaux.
+  const checkGifts = (): GiftLine[] => {
+    const full = (p: any) => p?.standard_price == null ? { ...(allProducts.find(x => x.id === p?.id) || {}), ...p } : p;
+    const line = (p0: any, qty: number, offer: boolean, price?: number, type?: string): GiftLine => {
+      const p = full(p0), list = Number(p.lst_price) || 0;
+      const cost = p.standard_price ?? allProducts.find(x => x.id === p.id)?.standard_price;
+      return { productId: p.id, qty, list, cost: cost == null ? undefined : Number(cost),
+        price: price ?? applyPricelist(list, p.id, p.product_tmpl_id?.[0] || 0, priceItems, Math.max(1, qty)),
+        plv: type === "plv" || matchesTypeGroup(p, "plv"), offer };
+    };
+    const real = (p: any) => !isSeparatorProduct(p) && !/^7/.test(String(p.default_code || "").trim());
+    const isOffer = (type?: string, cond?: unknown) => !!cond || type === "gratuites_des_offres";
+    return [
+      ...giftItems.filter(g => g.qty > 0 && giftActive(g, cart) && real(g.product))
+        .map(g => line(g.product, g.qty, isOffer(g.type, g.cond), g.fullDiscountPrice, g.type)),
+      ...cartItems.filter(i => !i.note && i.qty > 0 && real(i.product)
+          && linePricing(i, addPctOf(i, lineDiscounts, eventDiscount), otherPctOf(i, groupDiscounts)).net < 0.005)
+        .map(i => line(i.product, i.qty, isOffer(i.freeType), i.unitPrice || undefined, i.freeType)),
+      ...Object.values(appliedPromos).filter((p): p is loyalty.AppliedFreePromo => p.type === "product")
+        .map(p => line({ id: p.reward.reward_product_id }, p.reward.reward_product_qty * Math.max(1, loyalty.rewardTimes(p.program, p.reward, promoCart(cart))), true)),
+      ...freeItems.map(f => line(f.product, f.qty, false)),
+    ];
+  };
 
   // Ruptures de stock : produits dont la quantité commandée dépasse le stock
   // prévisionnel (virtual_available). AVERTISSEMENT seulement — le devis reste
@@ -6025,8 +6055,7 @@ function CatalogStep({ session, loyaltyPrograms, cart, onQtyChange, freeItems, o
 
       {showCheck && (
         <OrderCheck session={session} client={client} netTotal={netTotal}
-          giftValue={giftItems.filter(g => giftActive(g, cart)).reduce((s, g) => s + g.qty * (g.product.lst_price || 0), 0)}
-          giftCount={giftItems.filter(g => giftActive(g, cart)).reduce((s, g) => s + g.qty, 0)}
+          gifts={checkGifts()} editOrderId={editOrderId}
           ruptures={cartRuptures(cart)} shippingFee={shippingFee}
           onClose={() => setShowCheck(false)}
           onConfirm={showCheck === "validate" ? () => { setShowCheck(false); onValidate(); } : undefined}
