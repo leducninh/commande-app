@@ -77,8 +77,8 @@ export default function OrderCheck({ session, client, netTotal, gifts, editOrder
     return <>
       Budget {b.budget}{b.is_test ? " (test)" : ""} : <strong>{eur(used)}</strong> sur {eur(b.quota || 0)} à fin {b.month_label}
       {g.count > 0 && <>, dont {eur(b.amount || 0)} pour cette commande</>}
-      {left >= 0 ? <> · reste <strong>{eur(left)}</strong></> : <> · <strong style={{ color: C.orange }}>dépassé de {eur(-left)}</strong></>}
-      {b.over && b.warning && <><br /><strong style={{ color: C.orange }}>{b.warning}.</strong></>}
+      {left >= 0 ? <> · reste <strong>{eur(left)}</strong></> : <> · <strong style={{ color: C.red }}>dépassé de {eur(-left)}</strong></>}
+      {b.over && b.warning && <><br /><strong style={{ color: C.red }}>{b.warning}.</strong></>}
       {!!b.missing_cost?.length && <><br /><span style={{ color: C.muted }}>Sans prix d&apos;achat dans Odoo, donc compté à 0 € : {b.missing_cost.join(", ")}.</span></>}
       {b.savedAt && <><br /><span style={{ color: C.muted }}>Hors ligne : budget du {new Date(b.savedAt).toLocaleDateString("fr-FR")}, estimation.</span></>}
     </>;
@@ -114,11 +114,12 @@ export default function OrderCheck({ session, client, netTotal, gifts, editOrder
                 {amountTone === "orange" && <><br /><strong style={{ color: C.orange }}>Écart important avec l'habitude du client.</strong></>}</>}
         </Row>
 
-        <Row tone={giftTone(g.count, pct, budget)} title="Gratuités">
+        {/* Gratuités : rouge au lieu d'orange (22/12/2026) */}
+        <Row tone={giftTone(g.count, pct, budget) === "orange" ? "red" : giftTone(g.count, pct, budget)} title="Gratuités">
           {g.count === 0 ? "Aucune gratuité." : <>
             {g.count} article{g.count > 1 ? "s" : ""} offert{g.count > 1 ? "s" : ""} · valeur catalogue {eur(g.value)}
             {/* % du quota du mois : orange au-delà de 2 %, vert jusqu'à 2 % */}
-            <br /><span style={{ color: pct == null ? undefined : pct > GIFT_PCT_LIMIT ? C.orange : C.green, fontWeight: pct == null ? undefined : 700 }}>
+            <br /><span style={{ color: pct == null ? undefined : pct > GIFT_PCT_LIMIT ? C.red : C.green, fontWeight: pct == null ? undefined : 700 }}>
               Prix d&apos;achat <strong>{eur(g.cost)}</strong>
               {pct != null && typeof budget === "object" && "budget" in budget && <> · <strong>{pctText(pct)}</strong> du quota de {budget.month_label} ({eur(monthQuota)})</>}
             </span>
