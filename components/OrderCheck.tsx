@@ -117,8 +117,8 @@ export default function OrderCheck({ session, client, netTotal, gifts, editOrder
         <Row tone={giftTone(g.count, pct, budget)} title="Gratuités">
           {g.count === 0 ? "Aucune gratuité." : <>
             {g.count} article{g.count > 1 ? "s" : ""} offert{g.count > 1 ? "s" : ""} · valeur catalogue {eur(g.value)}
-            {/* Au-delà de 2 % du quota du mois : ligne en orange */}
-            <br /><span style={{ color: pct != null && pct > GIFT_PCT_LIMIT ? C.orange : undefined, fontWeight: pct != null && pct > GIFT_PCT_LIMIT ? 700 : undefined }}>
+            {/* % du quota du mois : orange au-delà de 2 %, vert jusqu'à 2 % */}
+            <br /><span style={{ color: pct == null ? undefined : pct > GIFT_PCT_LIMIT ? C.orange : C.green, fontWeight: pct == null ? undefined : 700 }}>
               Prix d&apos;achat <strong>{eur(g.cost)}</strong>
               {pct != null && typeof budget === "object" && "budget" in budget && <> · <strong>{pctText(pct)}</strong> du quota de {budget.month_label} ({eur(monthQuota)})</>}
             </span>
