@@ -121,14 +121,15 @@ export function bestFill(pool: { p: any; price: number }[], budget: number, maxE
   return Array.from(out.entries()).map(([idx, qty]) => ({ ...pool[idx], qty }));
 }
 
-// Lots livrés : trouvés par le lot d'abord, puis par le code, puis par le nom.
-const MATCH_RANK: Record<string, number> = { lot: 0, code: 1, name: 2 };
 // Tri par code article (référence), numérique ; sans code en dernier.
 const byCode = (a: any, b: any) => {
   const x = String(a?.default_code || "").trim(), y = String(b?.default_code || "").trim();
   if (!x || !y) return x ? -1 : y ? 1 : 0;
   return x.localeCompare(y, "fr", { numeric: true });
 };
+
+// Écart reprise / échange : 2 € au plus, sinon pas de BC (21/12/2026).
+const MAX_GAP = 2;
 
 export default function PerimeScreen({ session, client, priceItems, freeTypes, onToast, onDone, onOpenReport }: {
   session: odoo.OdooSession;
@@ -139,21 +140,28 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
   onDone: () => void;
   onOpenReport: () => void;   // écran Périmés tous clients (+ export Excel)
 }) {
-  const [mode, setMode] = useState<Mode>("return");
+  void onDone;
+  // iPad paysage : reprise à gauche, échange à droite (24/12/2026). En dessous
+  // de 900 px, les deux colonnes passent l'une sous l'autre.
+  const [wide, setWide] = useState(true);
+  useEffect(() => {
+    const on = () => setWide(window.innerWidth >= 900);
+    on(); window.addEventListener("resize", on);
+    return () => window.removeEventListener("resize", on);
+  }, []);
+
+  // Reprise : recherche dans les articles livrés au client (nom ou code), sans lot.
+  const [rq, setRq] = useState("");
+  const [delivered, setDelivered] = useState<perimes.DeliveredProduct[] | null>(null);
+  const [deliveredNote, setDeliveredNote] = useState("");
+  const retryAt = useRef(0);
+  // Échange : recherche dans le catalogue.
   const [q, setQ] = useState("");
   const [results, setResults] = useState<any[]>([]);
   const [searching, setSearching] = useState(false);
   const [returns, setReturns] = useState<perimes.PerimeLine[]>([]);
   const [exchanges, setExchanges] = useState<perimes.ExchangeLine[]>([]);
   const [submitting, setSubmitting] = useState(false);
-  const [lotLoading, setLotLoading] = useState<number | null>(null);
-  const [lotHits, setLotHits] = useState<perimes.LotHit[]>([]);
-  // Liste des articles : archivés masqués par défaut (case « Articles archivés »).
-  const [showArchived, setShowArchived] = useState(false);
-  // "" = rien à dire. Sinon message explicite : lot inconnu, jamais livré ici,
-  // ou refus Odoo. Ne JAMAIS avaler l'erreur en silence — sans ça, impossible de
-  // distinguer « pas de résultat » de « la requête a planté ».
-  const [lotNote, setLotNote] = useState("");
   const [lastResult, setLastResult] = useState<{ orderName: string; pickingName: string | null; stockError: string; kind?: "order" | "refund" | "later" | "completed"; refundError?: string; refundPosted?: boolean; refundNotified?: string } | null>(null);
   // Saisie de la dernière reprise : permet de relancer le seul transfert de rebut
   // s'il a échoué (submitReprise est idempotent, le BC n'est pas recréé).
@@ -174,6 +182,7 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
   const [recent, setRecent] = useState<any[]>([]);
   // Reprises enregistrées « échange plus tard » : en attente d'échange.
   const [pending, setPending] = useState<any[]>([]);
+  const [showPending, setShowPending] = useState(false);
   const loadPending = () => { perimes.pendingExchanges(session, client.id).then(setPending).catch(() => setPending([])); };
   useEffect(() => { loadPending(); }, [client.id]); // eslint-disable-line react-hooks/exhaustive-deps
   // Commandes à joindre au BC de reprise (même filtre que la saisie de commande :
@@ -197,38 +206,50 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
   };
   // BC dont on complète l'échange (valeur reprise = −total du BC).
   const [completing, setCompleting] = useState<{ id: number; name: string; value: number } | null>(null);
-  // Historique déroulant : fermé par défaut, lignes de tous les BC chargées à l'ouverture.
+  // Historique : page à part, lignes de tous les BC chargées à l'ouverture.
   const [showHistory, setShowHistory] = useState(false);
   const [historyLines, setHistoryLines] = useState<Record<number, any[]> | null>(null);
   const [openOrder, setOpenOrder] = useState<number | null>(null);
   // Toutes les fiches res.partner du même client (société, adresses, doublons de
   // même code). Résolu une fois à l'ouverture, réutilisé par chaque recherche.
-  const [family, setFamily] = useState<number[]>([client.id]);
+  const [family, setFamily] = useState<number[] | null>(null);
   useEffect(() => {
     perimes.resolveClientFamily(session, client)
       .then(setFamily).catch(() => setFamily([client.id]));
   }, [client.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Préchargement des lots de ce client pour la recherche hors ligne. Best
-  // effort : hors ligne, on garde simplement ce qui avait été mis en cache.
-  useEffect(() => {
-    if (!family.length) return;
-    perimes.cacheClientLots(session, client.id, family).catch(() => {});
-  }, [client.id, family]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Articles livrés au client (total de toutes les livraisons, moins le déjà
+  // repris) : chargés une fois, filtrés ensuite sur l'appareil. Hors ligne :
+  // dernière liste gardée pour ce client.
+  const loadDelivered = async (fam: number[]) => {
+    try {
+      const all = await perimes.loadDeliveredProducts(session, client.id, fam);
+      setDelivered(await saleOnly(session, all.filter(h => !perimes.isGermanFreebie(h.product)), h => h.product));
+      setDeliveredNote("");
+    } catch (e: any) {
+      const cached = await perimes.cachedDeliveredProducts(client.id);
+      if (cached) {
+        setDelivered(await saleOnly(session, cached.filter(h => !perimes.isGermanFreebie(h.product)), h => h.product));
+        setDeliveredNote(odoo.isNetworkError(e) ? "Hors ligne — articles issus du dernier chargement de cette fiche." : "");
+      } else {
+        setDelivered([]);
+        setDeliveredNote(odoo.isNetworkError(e)
+          ? "Hors ligne — articles livrés pas encore chargés pour ce client. Ouvre cette page une fois connecté."
+          : `Lecture des livraisons refusée par Odoo : ${e?.message || "erreur inconnue"}`);
+      }
+    }
+  };
+  useEffect(() => { if (family) void loadDelivered(family); }, [family]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // « Où est passé mon BC ? » — on liste les reprises déjà créées pour ce client
-  // en cherchant la référence PERIM- portée par le bon de commande.
+  // « Où est passé mon BC ? » — reprises déjà créées pour ce client.
   const loadRecent = () => {
     perimes.recentReprises(session, client.id).then(setRecent).catch(() => setRecent([]));
   };
   useEffect(() => { loadRecent(); setHistoryLines(null); }, [client.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // « Historique des périmés » : bouton à gauche de « Tous les clients », qui
-  // ouvre une page à part (retour par « ← Retour ») — 21/12/2026.
-  const toggleHistory = async () => {
-    const next = !showHistory;
-    setShowHistory(next);
-    if (!next || historyLines || !recent.length) return;
+  const openHistory = async () => {
+    setShowHistory(true);
+    if (historyLines || !recent.length) return;
     try {
       const rows = await odoo.searchRead(session, "sale.order.line",
         [["order_id", "in", recent.map(o => o.id)], ["display_type", "=", false]],
@@ -254,232 +275,106 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
   const resolved = perimes.resolveBareme(client, reseau);
   const bareme = resolved.bareme;
   const statut = resolved.label;
+  const decotePct = Math.round((1 - bareme.taux) * 100);
   const sansReprise = bareme.taux === 0 && !completing;
   // Barème connu après coup (réseau lu dans Odoo) : on recalcule les lignes déjà saisies.
   useEffect(() => {
-    setReturns(prev => prev.map(r => ({ ...r, unitPrice: perimes.reprisePrice(r.basePrice, bareme, r.source === "facture" ? "facture" : "catalogue") })));
+    setReturns(prev => prev.map(r => ({ ...r, unitPrice: perimes.reprisePrice(r.basePrice, bareme, r.source) })));
   }, [bareme.taux, bareme.rsf]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Type de gratuité « périmés » retrouvé par son libellé — jamais codé en dur,
-  // la valeur technique diffère d'une instance à l'autre.
+  // Type de gratuité « périmés » retrouvé par son libellé — jamais codé en dur.
   const perimeType = freeTypes.find(t => /p[ée]rim/i.test(t.label))?.value;
-
-  // Reprise : la liste d'articles (2e liste) est masquée pour l'instant
-  // (21/12/2026) — on ne reprend que depuis les lots livrés au client.
-  const HIDE_RETURN_LIST = true;
-  const shownResults = mode === "return" ? (HIDE_RETURN_LIST ? [] : !showArchived ? results.filter(p => p.active !== false) : results) : results;
   const repName = session.name || "Commercial";
   const locationLabel = perimes.rebutLocationName(repName);
 
-  // Saisie : recherche lancée 300 ms après la dernière lettre ; une réponse
-  // d'une saisie plus ancienne est ignorée (sinon elle pouvait écraser la bonne).
+  // Prix au TARIF ACTUEL DU CLIENT (prix catalogue − remise du client).
+  const clientPriceOf = (p: any) => Math.round(
+    applyPricelist(p.lst_price || 0, p.id, p.product_tmpl_id?.[0] || 0, priceItems as any, 1) * 100) / 100;
+
+  const deliveredHits = delivered ? perimes.filterDelivered(delivered, rq) : [];
+
+  // Reprise : prix client actuel × (1 − décote), plafonné au reprenable.
+  const addDelivered = (h: perimes.DeliveredProduct) => {
+    if (h.deliveredQty <= 0) return;
+    const base = clientPriceOf(h.product);
+    setReturns(prev => prev.some(l => l.product.id === h.product.id)
+      ? prev.map(l => l.product.id === h.product.id ? { ...l, qty: Math.min(h.deliveredQty, l.qty + 1) } : l)
+      : [{ product: h.product, qty: 1, basePrice: base, unitPrice: perimes.reprisePrice(base, bareme, "client"),
+          source: "client" as const, lot: "", deliveredQty: h.deliveredQty }, ...prev]);
+    setRq("");
+  };
+
+  // Échange : recherche lancée 300 ms après la dernière lettre ; une réponse
+  // d'une saisie plus ancienne est ignorée. Articles actifs, vendables, Type de
+  // produit « Produit vente » ; code d'abord (si chiffres), puis nom.
   const seqRef = useRef(0);
   const typeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const typeSearch = (text: string) => {
     setQ(text);
     if (typeTimer.current) clearTimeout(typeTimer.current);
-    if (text.trim().length < 2) { seqRef.current++; setResults([]); setLotHits([]); setLotNote(""); setSearching(false); return; }
+    if (text.trim().length < 2) { seqRef.current++; setResults([]); setSearching(false); return; }
     typeTimer.current = setTimeout(() => { void search(text); }, 300);
   };
   const search = async (text: string) => {
-    setQ(text);
     const my = ++seqRef.current;
     const stale = () => my !== seqRef.current;
-    if (text.trim().length < 2) { setResults([]); setLotHits([]); setLotNote(""); return; }
-    setSearching(true);
-    // En mode reprise, on cherche en parallèle par n° de lot livré à ce client :
-    // le commercial lit le lot sur le pot, pas la référence produit.
-    if (mode === "return") {
-      setLotNote("");
-      perimes.searchDeliveredLots(session, family, text.trim())
-        .then(async raw => {
-          const hits = await saleOnly(session, raw.filter(h => !perimes.isGermanFreebie(h.product)), h => h.product);
-          if (stale()) return;
-          setLotHits(hits);
-          if (hits.length) return;
-          // Aucun lot livré à ce client : ce lot existe-t-il seulement ?
-          try {
-            // Dire OÙ le lot est parti est bien plus utile que « pas trouvé ».
-            const d = await perimes.diagnoseLot(session, text.trim(), client.name, family);
-            if (d.sameName.length) {
-              const labels = d.sameName.map(x => x.ref ? `${x.name} (${x.ref})` : x.name);
-              setLotNote(`Ce lot a bien été livré à ${labels.join(" · ")} — mais c'est une AUTRE fiche que celle sélectionnée. Ouvre-la pour reprendre le produit.`);
-            } else if (d.pendingStates.length) {
-              setLotNote(`Ce lot figure sur une livraison de ce client encore NON validée (état : ${d.pendingStates.join(", ")}). Il ne pourra être repris qu'une fois la livraison passée à « Fait ».`);
-            } else if (d.totalDeliveries > 0) {
-              setLotNote(`Ce lot existe et a été livré ${d.totalDeliveries} fois, mais aucune livraison validée ne concerne ${client.name}.`);
-            } else {
-              const exists = await perimes.lotExistsAnywhere(session, text.trim());
-              setLotNote(exists
-                ? "Ce lot existe dans Odoo mais n'apparaît sur aucune livraison validée."
-                : "Aucun article trouvé dans les BL de ce client");
-            }
-          } catch { setLotNote("Aucun lot livré à ce client ne correspond."); }
-        })
-        .catch(async e => {
-          if (stale()) return;
-          if (!odoo.isNetworkError(e)) {
-            setLotHits([]);
-            setLotNote(`Recherche par lot refusée par Odoo : ${e?.message || "erreur inconnue"}`);
-            return;
-          }
-          // Hors ligne : lots préchargés pour ce client.
-          try {
-            const cached = await saleOnly(session, (await perimes.searchCachedLots(client.id, text.trim()))
-              .filter(h => !perimes.isGermanFreebie(h.product)), h => h.product);
-            setLotHits(cached);
-            setLotNote(cached.length
-              ? "Hors ligne — lots issus du dernier préchargement de cette fiche."
-              : "Hors ligne — aucun lot en cache pour ce client. Ouvre sa fiche une fois connecté pour les précharger.");
-          } catch {
-            setLotHits([]);
-            setLotNote("Recherche par lot indisponible hors ligne.");
-          }
-        });
-    } else { setLotHits([]); setLotNote(""); }
-    // Articles : d'abord par CODE (si la saisie contient des chiffres), puis par
-    // NOM — chaque groupe trié par code, sans doublon (21/12/2026).
-    // Reprise : produits arrêtés (archivés / plus en vente) compris — un périmé
-    // peut être un article qui n'est plus au catalogue. Échange : vente seulement.
     const t = text.trim();
-    if (mode === "return" && HIDE_RETURN_LIST) { if (!stale()) { setResults([]); setSearching(false); } return; }
+    if (t.length < 2) { setResults([]); return; }
+    setSearching(true);
     const hasDigit = /\d/.test(t);
-    // Échange : articles actifs, vendables, Type de produit = « Produit vente »
-    // (quelle que soit la référence) — 21/12/2026. Reprise : produits de vente en 1….
     const venteType = (p: any) => p.x_type_de_produit_id === undefined || foldTxt(typeLabel(p)) === "produitvente";
-    const clean = async (rows: any[]) => mode === "exchange"
-      ? rows.filter((p: any) => !perimes.isGermanFreebie(p) && p.active !== false && p.sale_ok !== false && venteType(p)).sort(byCode)
-      : (await saleOnly(session, rows.filter((p: any) => !perimes.isGermanFreebie(p)), (p: any) => p)).sort(byCode);
+    const clean = (rows: any[]) => rows.filter((p: any) => !perimes.isGermanFreebie(p) && p.active !== false && p.sale_ok !== false && venteType(p)).sort(byCode);
     const merge = (byCodeRows: any[], byNameRows: any[]) => {
       const seen = new Set(byCodeRows.map(p => p.id));
       return [...byCodeRows, ...byNameRows.filter(p => !seen.has(p.id))].slice(0, 60);
     };
     try {
       const typeF = (await optionalProductFields(session).catch(() => [] as string[])).includes("x_type_de_produit_id") ? ["x_type_de_produit_id"] : [];
-      const read = (cond: any[]): Promise<any[]> => mode === "return"
-        ? odoo.callMethod(session, "product.product", "search_read", [], {
-            domain: ["&", ["default_code", "=like", "1%"], cond],
-            fields: ["id", "name", "default_code", "lst_price", "product_tmpl_id", "active", ...typeF], limit: 120, order: "default_code",
-            context: { active_test: false } })
-        : odoo.searchRead(session, "product.product",
-            ["&", "&", "&", ["active", "=", true], ["sale_ok", "=", true], typeF.length ? ["x_type_de_produit_id.name", "ilike", "produit vente"] : ["id", "!=", 0], cond],
-            ["id", "name", "default_code", "lst_price", "product_tmpl_id", "active", "sale_ok", ...typeF], 60, "default_code");
+      const read = (cond: any[]): Promise<any[]> => odoo.searchRead(session, "product.product",
+        ["&", "&", "&", ["active", "=", true], ["sale_ok", "=", true], typeF.length ? ["x_type_de_produit_id.name", "ilike", "produit vente"] : ["id", "!=", 0], cond],
+        ["id", "name", "default_code", "lst_price", "product_tmpl_id", "active", "sale_ok", ...typeF], 60, "default_code");
       const [rc, rn] = await Promise.all([hasDigit ? read(["default_code", "ilike", t]) : Promise.resolve([]), read(["name", "ilike", t])]);
-      const res = merge(await clean(rc), await clean(rn));
-      if (!stale()) setResults(res);
+      if (!stale()) setResults(merge(clean(rc), clean(rn)));
     } catch {
       try {
         const all = (await sync.searchCachedProducts(t, 120)) as any[];
         const code = hasDigit ? all.filter(p => String(p.default_code || "").toLowerCase().includes(t.toLowerCase())) : [];
-        const res = merge(await clean(code), await clean(all));
-        if (!stale()) setResults(res);
+        if (!stale()) setResults(merge(clean(code), clean(all)));
       } catch { if (!stale()) setResults([]); }
     }
-    if (stale()) return;
-    setSearching(false);
+    if (!stale()) setSearching(false);
   };
 
-  // Le lot saisi déclenche la recherche du prix réellement payé par le client.
-  // Tant qu'aucun lot n'est renseigné, on affiche le prix catalogue en le
-  // signalant comme estimé — jamais présenté comme un prix facturé.
-  const lookupLot = async (index: number) => {
-    const line = returns[index];
-    if (!line || !line.lot) return;
-    setLotLoading(line.product.id);
-    try {
-      const hit = await perimes.findPaidPriceByLot(session, family, line.product.id, line.lot);
-      setReturns(prev => prev.map((x, j) => {
-        if (j !== index) return x;
-        if (!hit) return { ...x, source: "catalogue" as const, unitPrice: perimes.reprisePrice(x.basePrice, bareme, "catalogue") };
-        return {
-          ...x,
-          basePrice: hit.netUnit,
-          unitPrice: perimes.reprisePrice(hit.netUnit, bareme, "facture"),
-          source: "facture" as const,
-          invoiceDate: hit.date,
-          orderName: hit.orderName,
-          orderId: hit.orderId,
-          lotId: hit.lotId,
-          paidGross: hit.gross,
-          paidDiscount: hit.discount,
-          suspicious: perimes.isPaidPriceSuspicious(hit.netUnit, x.product.lst_price || 0),
-        };
-      }));
-      if (!hit) onToast("Ce lot n'a pas été livré à ce client — prix catalogue appliqué", "info");
-    } catch {
-      onToast("Recherche du prix indisponible (hors ligne) — prix catalogue conservé", "info");
-    }
-    setLotLoading(null);
-  };
-
-  // Ajout depuis un résultat lot : produit, lot et prix payé déjà connus.
-  const addFromLot = (h: perimes.LotHit) => {
-    const known = h.netUnit != null;
-    const base = known ? h.netUnit! : (h.product.lst_price || 0);
-    setReturns(prev => [{
-      product: h.product, qty: 1, lot: h.lot, lotId: h.lotId,
-      deliveredQty: h.deliveredQty,
-      basePrice: base,
-      unitPrice: perimes.reprisePrice(base, bareme, known ? "facture" : "catalogue"),
-      source: known ? "facture" as const : "catalogue" as const,
-      invoiceDate: known ? h.date : undefined,
-      orderName: known ? h.orderName : undefined,
-      orderId: known ? h.orderId : undefined,
-      paidGross: known ? h.paidGross : undefined,
-      paidDiscount: known ? h.paidDiscount : undefined,
-      suspicious: known && perimes.isPaidPriceSuspicious(base, h.product.lst_price || 0),
-    }, ...prev]);
-    setQ(""); setResults([]); setLotHits([]); setLotNote("");
-  };
-
-  const addProduct = (p: any, as: Mode = mode) => {
-    const price = p.lst_price || 0;
-    if (as === "return") {
-      setReturns(prev => prev.some(l => l.product.id === p.id)
-        ? prev.map(l => l.product.id === p.id ? { ...l, qty: l.qty + 1 } : l)
-        : [{ product: p, qty: 1, basePrice: price,
-            unitPrice: perimes.reprisePrice(price, bareme, "catalogue"), source: "catalogue" as const, lot: "" }, ...prev]);
-    } else {
-      // Prix au TARIF DU CLIENT, pas au catalogue : c'est celui qu'Odoo
-      // facturera. Sans ça, le budget affiché diverge du BC réel (ex. tarif
-      // Ambassadeur −17 % : 13,24 € annoncés, 10,99 € facturés).
-      const clientPrice = Math.round(
-        applyPricelist(price, p.id, p.product_tmpl_id?.[0] || 0, priceItems as any, 1) * 100) / 100;
-      setExchanges(prev => prev.some(l => l.product.id === p.id)
-        ? prev.map(l => l.product.id === p.id ? { ...l, qty: l.qty + 1 } : l)
-        : [{ product: p, qty: 1, unitPrice: clientPrice }, ...prev]);
-    }
-    setQ(""); setResults([]); setLotHits([]); setLotNote("");
+  const addExchange = (p: any, qty = 1, price?: number) => {
+    const unit = price ?? clientPriceOf(p);
+    setExchanges(prev => prev.some(l => l.product.id === p.id)
+      ? prev.map(l => l.product.id === p.id ? { ...l, qty: l.qty + qty } : l)
+      : [{ product: p, qty, unitPrice: unit }, ...prev]);
+    setQ(""); setResults([]);
   };
 
   const returnsTotal = completing ? completing.value : perimes.returnsValue(returns);
   const exchangesTotal = perimes.exchangesValue(exchanges);
   // BC toujours à 0 € : l'écart devient une remise supplémentaire sur les lignes
-  // du côté le plus élevé (perimes.balancedLines). > 0 : remise sur la reprise ;
-  // < 0 : remise sur l'échange. Les prix des articles restent les vrais prix.
+  // du côté le plus élevé (perimes.balancedLines).
   const adjustment = completing
     ? Math.round((completing.value - exchanges.reduce((s, l) => s + Math.round(l.qty * Math.round(l.unitPrice * 100) / 100 * 100) / 100, 0)) * 100) / 100
     : perimes.balanceAdjustment(returns, exchanges);
+  const gap = Math.round(Math.abs(returnsTotal - exchangesTotal) * 100) / 100;
+  const gapOk = gap <= MAX_GAP + 0.005;
+  const gapTooBig = exchanges.length > 0 && !gapOk;
 
-  // Reliquat de reprise (reprise > échange) : produits de vente en stock dont le
-  // prix client tient dans le reliquat, le plus proche en premier (ex. il reste
-  // 6 € → stick lèvres à 5,66 €). Un tap l'ajoute à l'échange.
+  // Reliquat de reprise : produits de vente en stock dont le prix client tient
+  // dans le reliquat, le plus proche en premier. Un tap l'ajoute à l'échange.
   const [fillers, setFillers] = useState<any[]>([]);
-  // Tous les candidats (pas seulement les 8 affichés) : base de la « Proposition IA ».
   const [fillerPool, setFillerPool] = useState<{ p: any; price: number }[]>([]);
   const remaining = adjustment > 0 ? adjustment : 0;
-  // Écart reprise / échange : 2 € au plus, sinon pas de BC (21/12/2026).
-  const MAX_GAP = 2;
-  const gap = Math.round(Math.abs(adjustment) * 100) / 100;
-  const gapTooBig = exchanges.length > 0 && gap > MAX_GAP + 0.005;
   useEffect(() => {
     if (remaining < 1) { setFillers([]); setFillerPool([]); return; }
     let cancelled = false;
     const t = setTimeout(async () => {
       let rows: any[] = [];
       try {
-        // Mêmes règles que la recherche de l'onglet Échange : actif, vendable,
-        // Type de produit « Produit vente » ; en stock, référence en 1….
         const typeF = (await optionalProductFields(session).catch(() => [] as string[])).includes("x_type_de_produit_id");
         rows = await odoo.searchRead(session, "product.product",
           [["sale_ok", "=", true], ["active", "=", true], ["virtual_available", ">", 0], ["default_code", "=like", "1%"],
@@ -489,7 +384,7 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
         try { rows = (await sync.getCachedProducts()).filter((p: any) => /^1/.test(String(p.default_code || "")) && (p.lst_price || 0) > 0 && (p.virtual_available || 0) > 0); }
         catch { rows = []; }
       }
-      const priced = rows.map(p => ({ p, price: Math.round(applyPricelist(p.lst_price || 0, p.id, p.product_tmpl_id?.[0] || 0, priceItems as any, 1) * 100) / 100 }))
+      const priced = rows.map(p => ({ p, price: clientPriceOf(p) }))
         .filter(x => x.price > 0 && x.price <= remaining + 0.005 && !exchanges.some(e => e.product.id === x.p.id)
           && (x.p.x_type_de_produit_id === undefined || foldTxt(typeLabel(x.p)) === "produitvente"))
         .sort((a, b) => b.price - a.price);
@@ -498,22 +393,12 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
     return () => { cancelled = true; clearTimeout(t); };
   }, [remaining, session]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // « Proposition IA » : ajoute d'un coup la combinaison d'articles (2 au plus de
-  // chaque) dont le total s'approche le plus du reliquat SANS le dépasser — à
-  // égalité, le moins d'articles possible. Sac à dos sur les centimes.
+  // « Proposition IA » : combinaison d'articles (2 au plus de chaque) dont le
+  // total s'approche le plus du reliquat SANS le dépasser.
   const proposeAI = () => {
     const pick = bestFill(fillerPool, remaining);
     if (!pick.length) { onToast("Aucune combinaison d'articles ne tient dans le reliquat", "info"); return; }
-    setMode("exchange");
-    setExchanges(prev => {
-      let next = [...prev];
-      for (const { p, price, qty } of pick) {
-        next = next.some(l => l.product.id === p.id)
-          ? next.map(l => l.product.id === p.id ? { ...l, qty: l.qty + qty } : l)
-          : [{ product: p, qty, unitPrice: price }, ...next];
-      }
-      return next;
-    });
+    for (const { p, price, qty } of pick) addExchange(p, qty, price);
     const used = pick.reduce((s, x) => s + x.price * x.qty, 0);
     onToast(`Proposition IA : ${pick.reduce((s, x) => s + x.qty, 0)} article(s) ajouté(s) — reste ${fmt(Math.max(0, Math.round((remaining - used) * 100) / 100))}`, "success");
   };
@@ -528,7 +413,7 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
       setLastResult({ orderName: completing.name, pickingName: null, stockError: "", kind: "completed" });
       onToast(r.queued ? `Hors ligne : échange du BC ${completing.name} enregistré, envoi au retour du réseau` : `Échange ajouté au BC ${completing.name}`, r.queued ? "info" : "success");
       if (!r.queued) await joinTo(completing.id);
-      setExchanges([]); setCompleting(null); setMode("return");
+      setExchanges([]); setCompleting(null);
       loadPending(); loadRecent();
     } catch (e: any) {
       onToast(odoo.isNetworkError(e) ? "Hors ligne : échange impossible pour l'instant" : `Refus Odoo : ${e?.message || "erreur inconnue"}`, "error");
@@ -561,10 +446,8 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
       if (!service) {
         onToast("Article de service « Reprise périmés » introuvable — Odoo créera un second mouvement de stock à la confirmation du BC", "info");
       }
-
       // Chemin UNIQUE, partagé avec le rejeu de la file hors ligne.
       const res = await perimes.submitReprise(session, input);
-
       setLastResult({ orderName: res.orderName, pickingName: res.pickingName, stockError: res.stockError,
         kind: how === "refund" ? "refund" : how === "later" ? "later" : "order", refundError: res.refundError, refundPosted: res.refundPosted, refundNotified: res.refundNotified });
       setLastInput(input);
@@ -572,13 +455,11 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
       const doc = how === "refund" ? `Avoir ${res.orderName} ${res.refundPosted ? "(validé)" : res.refundNotified ? "(brouillon, envoyé à Sissi pour validation)" : "(brouillon)"}` : `BC ${res.orderName}`;
       onToast(res.pickingName ? `${doc} + transfert ${res.pickingName}` : `${doc} — transfert rebut en échec`,
         res.pickingName && !res.refundError ? "success" : "info");
-      // Avoir : pas de BC, rien à joindre.
       if (how !== "refund") await joinTo(res.orderId);
       loadRecent(); loadPending();
+      if (family) void loadDelivered(family);   // reprenables à jour
     } catch (e: any) {
-      // Erreur RÉSEAU → mise en file, rejouée au retour du réseau.
-      // Erreur MÉTIER → surtout PAS de mise en file : Odoo a refusé, la rejouer
-      // échouerait en boucle. La saisie reste à l'écran pour être corrigée.
+      // Erreur RÉSEAU → mise en file ; erreur MÉTIER → saisie gardée à l'écran.
       if (odoo.isNetworkError(e)) {
         try {
           await perimes.queueReprise(input);
@@ -596,7 +477,11 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
     setSubmitting(false);
   };
 
-  const lines = mode === "return" ? returns : exchanges;
+  const btn = (extra: any = {}) => ({ height: 36, padding: "0 12px", borderRadius: 10, border: `1.5px solid ${C.tealMid}`, background: C.white, color: C.tealDark, fontSize: 12.5, fontWeight: 700, cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap" as const, ...extra });
+  const label = { fontSize: 10.5, fontWeight: 800, color: C.muted, textTransform: "uppercase" as const, letterSpacing: "0.06em", margin: "2px 2px 0" };
+  const input = { width: "100%", boxSizing: "border-box" as const, padding: "11px 14px", border: `1.5px solid ${C.border}`, borderRadius: 12, fontSize: 15, fontFamily: "inherit", background: C.white, color: C.text, outline: "none" };
+  const card = { background: C.white, border: `1px solid ${C.border}`, borderRadius: 16, padding: 14, display: "flex", flexDirection: "column" as const, gap: 10, minHeight: 0, ...(wide ? { overflowY: "auto" as const } : {}) };
+  const qtyBtn = (color: string, bg: string) => ({ width: 32, height: 32, borderRadius: 8, background: bg, border: "none", cursor: "pointer", fontSize: 16, fontWeight: 800, color, fontFamily: "inherit" });
 
   // Page « Historique des périmés » de ce client.
   if (showHistory) return (
@@ -604,10 +489,7 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
       <div style={{ maxWidth: 640, margin: "0 auto" }}>
         <div style={{ fontSize: 13, color: C.muted, marginBottom: 4 }}>{client.name}</div>
         <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 12 }}>
-          <button onClick={() => setShowHistory(false)}
-            style={{ height: 36, padding: "0 12px", borderRadius: 10, border: `1px solid ${C.border}`, background: C.white, color: C.textSec, fontSize: 12.5, fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}>
-            ← Retour
-          </button>
+          <button onClick={() => setShowHistory(false)} style={btn({ border: `1px solid ${C.border}`, color: C.textSec })}>← Retour</button>
           <div style={{ flex: 1, fontSize: 22, fontWeight: 800, color: C.text }}>Historique des périmés ({recent.length})</div>
         </div>
         {historyLines && (
@@ -615,86 +497,77 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
             Repris au total : <span style={{ color: C.orange }}>{fmt(recent.reduce((s, o) => s + repriseValue(historyLines[o.id] || []), 0))}</span>
           </div>
         )}
-              <div style={{ display: "flex", flexDirection: "column" as const, gap: 4, marginTop: 6 }}>
-                {!historyLines && <div style={{ fontSize: 12, color: C.muted, padding: "6px 2px" }}>Chargement…</div>}
-                {recent.map(o => {
-                  const ls = historyLines?.[o.id] || [];
-                  const open = openOrder === o.id;
-                  return (
-                    <div key={o.id} style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 9 }}>
-                      <button onClick={() => setOpenOrder(open ? null : o.id)}
-                        style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", minHeight: 40, padding: "8px 11px", background: "none", border: "none", cursor: "pointer", fontFamily: "inherit", fontSize: 12, textAlign: "left" as const }}>
-                        <OdooLink session={session} id={o.id} label={o.name} />
-                        <span style={{ color: C.muted, fontSize: 11 }}>{String(o.date_order || "").slice(0, 10)}</span>
-                        <span style={{ color: C.muted, fontSize: 11 }}>· {o.state === "draft" ? "Devis" : o.state === "sale" ? "Confirmé" : o.state}</span>
-                        <span style={{ marginLeft: "auto", fontWeight: 700, color: C.orange }}>
-                          {historyLines ? `repris ${fmt(repriseValue(ls))}` : fmt(o.amount_total || 0)}
-                        </span>
-                        <span style={{ color: C.muted }}>{open ? "▴" : "▾"}</span>
-                      </button>
-                      {open && (
-                        <div style={{ padding: "0 11px 9px", display: "flex", flexDirection: "column" as const, gap: 3 }}>
-                          {ls.length === 0 && <div style={{ fontSize: 11, color: C.muted }}>{historyLines ? "Aucune ligne." : "Chargement…"}</div>}
-                          {ls.map(l => (
-                            <div key={l.id} style={{ display: "flex", gap: 8, fontSize: 11, color: C.textSec }}>
-                              <span style={{ flex: 1, minWidth: 0 }}>{l.name}</span>
-                              <span style={{ color: C.muted }}>× {Math.abs(l.product_uom_qty)}</span>
-                              <span style={{ fontWeight: 700, color: (l.price_subtotal || 0) < 0 ? C.orange : C.tealDark, minWidth: 70, textAlign: "right" as const }}>{fmt(l.price_subtotal || 0)}</span>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
+        <div style={{ display: "flex", flexDirection: "column" as const, gap: 4, marginTop: 6 }}>
+          {!historyLines && recent.length > 0 && <div style={{ fontSize: 12, color: C.muted, padding: "6px 2px" }}>Chargement…</div>}
+          {recent.map(o => {
+            const ls = historyLines?.[o.id] || [];
+            const open = openOrder === o.id;
+            return (
+              <div key={o.id} style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 9 }}>
+                <button onClick={() => setOpenOrder(open ? null : o.id)}
+                  style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", minHeight: 40, padding: "8px 11px", background: "none", border: "none", cursor: "pointer", fontFamily: "inherit", fontSize: 12, textAlign: "left" as const }}>
+                  <OdooLink session={session} id={o.id} label={o.name} />
+                  <span style={{ color: C.muted, fontSize: 11 }}>{String(o.date_order || "").slice(0, 10)}</span>
+                  <span style={{ color: C.muted, fontSize: 11 }}>· {o.state === "draft" ? "Devis" : o.state === "sale" ? "Confirmé" : o.state}</span>
+                  <span style={{ marginLeft: "auto", fontWeight: 700, color: C.orange }}>
+                    {historyLines ? `repris ${fmt(repriseValue(ls))}` : fmt(o.amount_total || 0)}
+                  </span>
+                  <span style={{ color: C.muted }}>{open ? "▴" : "▾"}</span>
+                </button>
+                {open && (
+                  <div style={{ padding: "0 11px 9px", display: "flex", flexDirection: "column" as const, gap: 3 }}>
+                    {ls.length === 0 && <div style={{ fontSize: 11, color: C.muted }}>{historyLines ? "Aucune ligne." : "Chargement…"}</div>}
+                    {ls.map(l => (
+                      <div key={l.id} style={{ display: "flex", gap: 8, fontSize: 11, color: C.textSec }}>
+                        <span style={{ flex: 1, minWidth: 0 }}>{l.name}</span>
+                        <span style={{ color: C.muted }}>× {Math.abs(l.product_uom_qty)}</span>
+                        <span style={{ fontWeight: 700, color: (l.price_subtotal || 0) < 0 ? C.orange : C.tealDark, minWidth: 70, textAlign: "right" as const }}>{fmt(l.price_subtotal || 0)}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
+            );
+          })}
+        </div>
       </div>
     </div>
   );
 
+  const canBC = !submitting && returns.length > 0 && !sansReprise && exchanges.length > 0 && gapOk;
+  const canComplete = !submitting && exchanges.length > 0 && gapOk;
+
   return (
-    <div style={{ flex: 1, overflowY: "auto" as const, padding: "24px 20px" }}>
-      <div style={{ maxWidth: 640, margin: "0 auto" }}>
-
-        <div style={{ fontSize: 13, color: C.muted, marginBottom: 4 }}>{client.name}</div>
-        <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 2 }}>
-          <div style={{ flex: 1, fontSize: 22, fontWeight: 800, color: C.text }}>Retour périmés</div>
-          {recent.length > 0 && (
-            <button onClick={toggleHistory} title="Reprises déjà faites pour ce client"
-              style={{ height: 36, padding: "0 12px", borderRadius: 10, border: `1.5px solid ${C.tealMid}`, background: C.white, color: C.tealDark, fontSize: 12.5, fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}>
-              Historique des périmés ({recent.length})
-            </button>
-          )}
-          <button onClick={onOpenReport} title="Toutes les reprises, tous clients — export Excel"
-            style={{ height: 36, padding: "0 12px", borderRadius: 10, border: `1.5px solid ${C.tealMid}`, background: C.white, color: C.tealDark, fontSize: 12.5, fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}>
-            Tous les clients ↗
-          </button>
-        </div>
-        <div style={{ fontSize: 12, color: C.muted, marginBottom: 12 }}>
-          Rebut : <strong style={{ color: C.textSec }}>{locationLabel}</strong>
-          {statut && <> · {resolved.source === "reseau" ? "Réseau" : "Statut"} : <strong style={{ color: C.textSec }}>{statut}</strong> — reprise {Math.round(bareme.taux * 100)} %</>}
-        </div>
-
-        {/* Taux à 0 : soit Partenaire, soit un statut absent du barème. Dans les
-            deux cas il faut le dire, pas afficher un budget de 0,00 €. */}
-        {sansReprise && (
-          <div style={{ background: C.redSoft, border: `1px solid ${C.red}44`, borderRadius: 12, padding: "11px 13px", marginBottom: 14, fontSize: 12.5, color: C.red, lineHeight: 1.5 }}>
-            {statut
-              ? <>Le statut <strong>{statut}</strong> ne donne pas droit à la reprise de périmés.</>
-              : <>Ni Adhérent réseau ni Statut client au barème dans Odoo — impossible de déterminer le taux de reprise.</>}
+    <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" as const, background: C.bg, ...(wide ? { overflow: "hidden" } : { overflowY: "auto" as const }) }}>
+      {/* En-tête */}
+      <div style={{ padding: "14px 20px 8px", display: "flex", alignItems: "flex-start", gap: 10, flexWrap: "wrap" as const }}>
+        <div style={{ flex: 1, minWidth: 260 }}>
+          <div style={{ fontSize: 24, fontWeight: 800, color: C.text, lineHeight: 1.15 }}>Reprise périmés</div>
+          <div style={{ fontSize: 12.5, color: C.muted, marginTop: 2 }}>
+            {statut && <>{resolved.source === "reseau" ? "Réseau" : "Statut"} : <strong style={{ color: C.textSec }}>{statut}</strong> — reprise {Math.round(bareme.taux * 100)} % · </>}
+            Rebut : <strong style={{ color: C.textSec }}>{locationLabel}</strong>
           </div>
-        )}
-
-        {/* Reprises enregistrées sans échange : à compléter */}
+        </div>
         {pending.length > 0 && !completing && (
-          <div style={{ background: C.orangeSoft, border: `1px solid ${C.orange}44`, borderRadius: 12, padding: "10px 12px", marginBottom: 14 }}>
-            <div style={{ fontSize: 12.5, fontWeight: 800, color: C.orange, marginBottom: 6 }}>Échanges à faire ({pending.length})</div>
+          <button onClick={() => setShowPending(v => !v)}
+            style={btn({ background: C.orangeSoft, border: `1.5px solid ${C.orange}55`, color: C.orange })}>
+            ⚠ {pending.length} échange{pending.length > 1 ? "s" : ""} en attente {showPending ? "▴" : "›"}
+          </button>
+        )}
+        {recent.length > 0 && <button onClick={openHistory} style={btn()}>Historique des périmés ({recent.length})</button>}
+        <button onClick={onOpenReport} title="Toutes les reprises, tous clients — export Excel" style={btn()}>Tous les clients ↗</button>
+      </div>
+
+      <div style={{ padding: "0 20px", display: "flex", flexDirection: "column" as const, gap: 8 }}>
+        {/* Échanges en attente (« échanger plus tard ») */}
+        {showPending && pending.length > 0 && !completing && (
+          <div style={{ background: C.orangeSoft, border: `1px solid ${C.orange}44`, borderRadius: 12, padding: "8px 12px" }}>
             {pending.map(o => (
               <div key={o.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "4px 0", fontSize: 12.5, color: C.textSec }}>
                 <OdooLink session={session} id={o.id} label={o.name} />
                 <span style={{ color: C.muted, fontSize: 11 }}>{String(o.date_order || "").slice(0, 10)}</span>
                 <span style={{ fontWeight: 700 }}>· reprise {fmt(-(o.amount_total || 0))}</span>
-                <button onClick={() => { setCompleting({ id: o.id, name: o.name, value: -(o.amount_total || 0) }); setMode("exchange"); setReturns([]); setExchanges([]); setQ(""); setResults([]); setLotHits([]); setLotNote(""); }}
+                <button onClick={() => { setCompleting({ id: o.id, name: o.name, value: -(o.amount_total || 0) }); setShowPending(false); setReturns([]); setExchanges([]); setQ(""); setResults([]); setRq(""); }}
                   style={{ marginLeft: "auto", height: 32, padding: "0 12px", borderRadius: 9, border: "none", background: C.orange, color: "#fff", fontSize: 12, fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}>
                   Faire l&apos;échange
                 </button>
@@ -702,39 +575,20 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
             ))}
           </div>
         )}
-        {completing && (
-          <div style={{ background: C.tealSoft, border: `1px solid ${C.teal}44`, borderRadius: 12, padding: "10px 12px", marginBottom: 14, display: "flex", alignItems: "center", gap: 10 }}>
-            <div style={{ flex: 1, fontSize: 12.5, color: C.textSec, lineHeight: 1.45 }}>
-              Échange de la reprise <strong>{completing.name}</strong> — {fmt(completing.value)} à échanger. Ajoute les produits ci-dessous.
-            </div>
+
+        {/* Taux à 0 : soit Partenaire, soit un statut absent du barème. */}
+        {sansReprise && (
+          <div style={{ background: C.redSoft, border: `1px solid ${C.red}44`, borderRadius: 12, padding: "10px 13px", fontSize: 12.5, color: C.red, lineHeight: 1.5 }}>
+            {statut
+              ? <>Le statut <strong>{statut}</strong> ne donne pas droit à la reprise de périmés.</>
+              : <>Ni Adhérent réseau ni Statut client au barème dans Odoo — impossible de déterminer le taux de reprise.</>}
           </div>
         )}
 
-        {/* Bascule reprise / échange */}
-        <div style={{ display: "flex", gap: 6, marginBottom: 14, background: C.bg, borderRadius: 12, padding: 4 }}>
-          {(([["return", `Périmés repris (${returns.length})`], ["exchange", `Échange (${exchanges.length})`]] as [Mode, string][]).filter(([id]) => !completing || id === "exchange")).map(([id, label]) => (
-            <button key={id} onClick={() => { setMode(id); setQ(""); setResults([]); setLotHits([]); setLotNote(""); }}
-              style={{ flex: 1, padding: "9px 0", borderRadius: 9, border: "none", cursor: "pointer", fontFamily: "inherit", fontSize: 13, fontWeight: 700,
-                background: mode === id ? C.white : "transparent", color: mode === id ? C.tealDark : C.muted, boxShadow: mode === id ? C.shadow : "none" }}>
-              {label}
-            </button>
-          ))}
-        </div>
-
-        {/* Recherche produit : lot, puis code (si chiffres), puis nom */}
-        <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 8 }}>
-          <span style={{ fontSize: 12.5, fontWeight: 700, color: C.textSec, whiteSpace: "nowrap" as const }}>Recherche par lot/code/nom :</span>
-          <input value={q} onChange={e => typeSearch(e.target.value)}
-            placeholder={mode === "return" ? "N° de lot, nom ou référence produit…" : "Produit d'échange…"}
-            style={{ flex: 1, minWidth: 0, boxSizing: "border-box" as const, padding: "12px 14px", border: `1.5px solid ${C.border}`, borderRadius: 12, fontSize: 15, fontFamily: "inherit", background: C.white, color: C.text, outline: "none" }} />
-        </div>
-
-        {searching && <div style={{ fontSize: 12, color: C.muted, padding: "4px 2px" }}>Recherche…</div>}
-
         {/* Résultat de la dernière création — reste affiché, contrairement au toast. */}
         {lastResult && (
-          <div style={{ background: C.greenSoft, border: `1px solid ${C.green}55`, borderRadius: 12, padding: "12px 14px", marginBottom: 14 }}>
-            <div style={{ fontSize: 13, fontWeight: 800, color: C.green, marginBottom: 4 }}>
+          <div style={{ background: C.greenSoft, border: `1px solid ${C.green}55`, borderRadius: 12, padding: "10px 14px" }}>
+            <div style={{ fontSize: 13, fontWeight: 800, color: C.green, marginBottom: 3 }}>
               {lastResult.kind === "refund" ? (lastResult.refundPosted ? `Avoir ${lastResult.orderName} créé et validé` : `Avoir ${lastResult.orderName} créé en brouillon`)
                 : lastResult.kind === "completed" ? `Échange ajouté au BC ${lastResult.orderName}`
                 : `BC ${lastResult.orderName} créé`}
@@ -745,392 +599,276 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
                   ? <>Avoir client <strong>validé</strong> sur {client.name} (moins de {perimes.REFUND_AUTO_LIMIT} € HT) — Facturation → Avoirs, référence <strong>{lastResult.orderName}</strong>.</>
                   : <>Avoir client <strong>en brouillon</strong> sur {client.name} ({perimes.REFUND_AUTO_LIMIT} € HT ou plus){lastResult.refundNotified ? <> — <strong>e-mail envoyé à {lastResult.refundNotified}</strong> pour validation</> : null}. Référence <strong>{lastResult.orderName}</strong> (Facturation → Avoirs).</>)
                 : lastResult.kind === "later"
-                ? <>Reprise enregistrée, <strong>échange à faire</strong> : retrouve-la en haut de cet écran (« Échanges à faire ») pour ajouter les produits d&apos;échange.</>
+                ? <>Reprise enregistrée, <strong>échange à faire</strong> : retrouve-la dans « échanges en attente » en haut de cet écran.</>
+                : lastResult.kind === "completed" ? null
                 : <>C&apos;est un <strong>devis</strong> sur {client.name}. Dans Odoo : Ventes → Devis, ou cherche la référence <strong>{lastResult.orderName}</strong>.</>}
             </div>
-            {lastResult.refundError && (
-              <div style={{ fontSize: 11.5, color: C.orange, marginTop: 4, lineHeight: 1.5 }}>
-                Avoir : {lastResult.refundError}
-              </div>
-            )}
+            {lastResult.refundError && <div style={{ fontSize: 11.5, color: C.orange, marginTop: 4 }}>Avoir : {lastResult.refundError}</div>}
             {lastResult.kind === "completed" ? null : lastResult.pickingName ? (
-              <>
-                <div style={{ fontSize: 11.5, color: C.textSec, marginTop: 5 }}>
-                  Transfert de rebut <strong>{lastResult.pickingName}</strong> → {locationLabel}
-                  {!lastResult.stockError && " — validé"}
-                </div>
-                {lastResult.stockError && (/lot|s[ée]rie/i.test(lastResult.stockError)
-                  // N° de lot facultatif : le transfert attend simplement sa validation dans Odoo.
-                  ? <div style={{ fontSize: 11.5, color: C.muted, marginTop: 4, lineHeight: 1.5 }}>
-                      Transfert à valider dans Odoo (n° de lot non renseigné) — rien à faire de ton côté.
-                    </div>
-                  : <div style={{ fontSize: 11.5, color: C.orange, marginTop: 4, lineHeight: 1.5 }}>
-                      À terminer dans Odoo : {lastResult.stockError}
-                    </div>)}
-              </>
+              <div style={{ fontSize: 11.5, color: C.textSec, marginTop: 4 }}>
+                Transfert de rebut <strong>{lastResult.pickingName}</strong> → {locationLabel}
+                {!lastResult.stockError ? " — validé"
+                  : /lot|s[ée]rie/i.test(lastResult.stockError) ? " — à valider dans Odoo (sans n° de lot), rien à faire de ton côté"
+                  : <span style={{ color: C.orange }}> — à terminer dans Odoo : {lastResult.stockError}</span>}
+              </div>
             ) : (
               <>
-                <div style={{ fontSize: 11.5, color: C.red, marginTop: 5, lineHeight: 1.5 }}>
-                  Transfert de rebut NON créé. Erreur Odoo : {lastResult.stockError || "non renseignée"}
-                </div>
+                <div style={{ fontSize: 11.5, color: C.red, marginTop: 4 }}>Transfert de rebut NON créé. Erreur Odoo : {lastResult.stockError || "non renseignée"}</div>
                 {lastInput && (
                   <button onClick={retryTransfer} disabled={retrying}
-                    style={{ marginTop: 8, height: 36, padding: "0 14px", borderRadius: 10, border: "none", background: C.red, color: "#fff", fontSize: 12.5, fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}>
+                    style={{ marginTop: 6, height: 34, padding: "0 14px", borderRadius: 10, border: "none", background: C.red, color: "#fff", fontSize: 12.5, fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}>
                     {retrying ? "Relance…" : "Relancer le transfert"}
                   </button>
                 )}
               </>
             )}
             <button onClick={() => setLastResult(null)}
-              style={{ marginTop: 8, background: "none", border: "none", padding: 0, cursor: "pointer", fontFamily: "inherit", fontSize: 11, fontWeight: 700, color: C.muted }}>
+              style={{ marginTop: 6, background: "none", border: "none", padding: 0, cursor: "pointer", fontFamily: "inherit", fontSize: 11, fontWeight: 700, color: C.muted }}>
               Masquer
             </button>
           </div>
         )}
 
-        {lotNote && (
-          <div style={{ background: C.orangeSoft, border: `1px solid ${C.orange}44`, borderRadius: 10, padding: "9px 12px", marginBottom: 10, fontSize: 12, color: C.orange, lineHeight: 1.45 }}>
-            {lotNote}
-          </div>
-        )}
-
-        {!searching && q.trim().length >= 2 && shownResults.length === 0 && lotHits.length === 0 && !lotNote && (
-          <div style={{ fontSize: 12, color: C.muted, padding: "6px 2px", marginBottom: 8 }}>
-            Aucun produit ne correspond à « {q.trim()} ».
-          </div>
-        )}
-
-        {lotHits.length > 0 && (
-          <div style={{ marginBottom: 12 }}>
-            <div style={{ fontSize: 10, fontWeight: 800, color: C.muted, textTransform: "uppercase" as const, letterSpacing: "0.06em", marginBottom: 5 }}>
-              Lots livrés à ce client
-            </div>
-            <div style={{ display: "flex", flexDirection: "column" as const, gap: 5, maxHeight: 200, overflowY: "auto" as const }}>
-              {[...lotHits].sort((a, b) => MATCH_RANK[a.match || "lot"] - MATCH_RANK[b.match || "lot"] || byCode(a.product, b.product) || a.lot.localeCompare(b.lot)).map(h => (
-                <button key={`${h.product.id}-${h.lot}`} onClick={() => addFromLot(h)}
-                  style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", background: C.greenSoft, border: `1px solid ${C.green}44`, borderRadius: 10, cursor: "pointer", fontFamily: "inherit", textAlign: "left" as const }}>
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: 13, fontWeight: 700, color: C.text }}>
-                      {h.product.default_code && <span style={{ fontFamily: "monospace", color: C.muted, fontWeight: 600, marginRight: 6 }}>{h.product.default_code}</span>}
-                      {h.product.name}
-                    </div>
-                    <div style={{ fontSize: 10.5, color: C.muted }}>
-                      Lot <strong style={{ color: C.textSec }}>{h.lot}</strong> · livré le {h.date}
-                      {h.orderName && <> · <OdooLink session={session} id={h.orderId} label={h.orderName} /></>}
-                      {" · "}
-                      <strong style={{ color: h.deliveredQty > 0 ? C.green : C.red }}>
-                        {h.deliveredQty > 0 ? `${h.deliveredQty} reprenable${h.deliveredQty > 1 ? "s" : ""}` : "déjà tout repris"}
-                      </strong>
-                    </div>
-                  </div>
-                  <div style={{ textAlign: "right" as const, flexShrink: 0 }}>
-                    {h.netUnit != null ? (
-                      <>
-                        <div style={{ fontSize: 13, fontWeight: 800, color: C.green }}>{fmt(h.netUnit)}</div>
-                        <div style={{ fontSize: 9.5, color: C.muted }}>payé<Struck list={h.paidGross ?? (h.product.lst_price || 0)} price={h.netUnit} pct={h.paidGross != null ? h.paidDiscount : undefined} /></div>
-                      </>
-                    ) : (
-                      <div style={{ fontSize: 10.5, color: C.orange, fontWeight: 700 }}>prix inconnu</div>
-                    )}
-                  </div>
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* Filtre « Articles archivés » (non coché par défaut) — reprise seulement :
-             l'échange ne propose que des articles en vente. */}
-        {(mode === "return" && results.length > 0 && !HIDE_RETURN_LIST) || shownResults.length > 0 ? (
-          <div style={{ display: "flex", alignItems: "center", gap: 10, margin: "0 2px 8px" }}>
-            {mode === "return" && results.length > 0 && !HIDE_RETURN_LIST && (
-              <label style={{ display: "inline-flex", alignItems: "center", gap: 7, fontSize: 12.5, fontWeight: 600, color: C.textSec, cursor: "pointer" }}>
-                <input type="checkbox" checked={showArchived} onChange={e => setShowArchived(e.target.checked)} style={{ width: 16, height: 16, accentColor: C.teal, cursor: "pointer" }} />
-                Chercher dans les articles archivés également
-              </label>
-            )}
-            <span style={{ flex: 1 }} />
-            <span style={{ fontSize: 12, fontWeight: 700, color: C.muted, whiteSpace: "nowrap" as const }}>{shownResults.length} article(s)</span>
-          </div>
-        ) : null}
-        {shownResults.length > 0 && (
-          <div style={{ display: "flex", flexDirection: "column" as const, gap: 5, marginBottom: 14, maxHeight: 220, overflowY: "auto" as const }}>
-            {shownResults.map(p => (
-              <button key={p.id} onClick={() => addProduct(p)}
-                style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", background: C.white, border: `1px solid ${C.border}`, borderRadius: 10, cursor: "pointer", fontFamily: "inherit", textAlign: "left" as const }}>
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ fontSize: 13, fontWeight: 600, color: C.text }}>{p.name}</div>
-                  <div style={{ fontSize: 10.5, color: C.muted, fontFamily: "monospace" }}>{p.default_code}</div>
-                </div>
-                <span style={{ fontSize: 13, fontWeight: 700, color: C.tealDark }}>{fmt(p.lst_price || 0)}</span>
-              </button>
-            ))}
-          </div>
-        )}
-
-        {/* Lignes saisies */}
-        {lines.length === 0 ? (
-          <div style={{ textAlign: "center" as const, color: C.muted, padding: "28px 12px", fontSize: 13 }}>
-            {mode === "return" ? "Aucun produit périmé saisi" : "Aucun produit d'échange"}
-          </div>
-        ) : (
-          <div style={{ display: "flex", flexDirection: "column" as const, gap: 8, marginBottom: 16 }}>
-            {lines.map((l, i) => (
-              <div key={l.product.id} style={{ background: mode === "return" ? C.orangeSoft : C.greenSoft, border: `1px solid ${mode === "return" ? C.orange : C.green}33`, borderRadius: 12, padding: "10px 12px" }}>
-                <div style={{ display: "flex", alignItems: "flex-start", gap: 8, marginBottom: 8 }}>
-                  <div style={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: 700, color: C.text }}>
-                    {l.product.name}
-                    {l.product.default_code && <div style={{ fontSize: 10.5, fontFamily: "monospace", color: C.muted, fontWeight: 600 }}>Réf. {l.product.default_code}</div>}
-                    {mode === "exchange" && (
-                      <div style={{ fontSize: 10.5, fontWeight: 600, color: C.muted }}>
-                        Prix client {fmt(l.unitPrice)}<Struck list={l.product.lst_price || 0} price={l.unitPrice} />
-                      </div>
-                    )}
-                  </div>
-                  <button onClick={() => mode === "return"
-                    ? setReturns(p => p.filter((_, j) => j !== i))
-                    : setExchanges(p => p.filter((_, j) => j !== i))}
-                    style={{ background: "none", border: "none", cursor: "pointer", color: C.muted, fontSize: 15, lineHeight: 1 }}>✕</button>
-                </div>
-
-                <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" as const }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
-                    <button onClick={() => mode === "return"
-                      ? setReturns(p => p.map((x, j) => j === i ? { ...x, qty: Math.max(1, x.qty - 1) } : x))
-                      : setExchanges(p => p.map((x, j) => j === i ? { ...x, qty: Math.max(1, x.qty - 1) } : x))}
-                      style={{ width: 34, height: 34, borderRadius: 8, background: C.white, border: `1px solid ${C.border}`, cursor: "pointer", fontSize: 16, fontWeight: 700, color: C.red }}>−</button>
-                    <span style={{ minWidth: 30, textAlign: "center" as const, fontSize: 14, fontWeight: 800, color: C.text }}>{l.qty}</span>
-                    <button onClick={() => mode === "return"
-                      ? setReturns(p => p.map((x, j) => {
-                          if (j !== i) return x;
-                          // Plafonné à ce qui a réellement été livré et pas encore repris.
-                          const max = x.deliveredQty;
-                          if (typeof max === "number" && max > 0 && x.qty >= max) return x;
-                          return { ...x, qty: x.qty + 1 };
-                        }))
-                      : setExchanges(p => p.map((x, j) => j === i ? { ...x, qty: x.qty + 1 } : x))}
-                      style={{ width: 34, height: 34, borderRadius: 8, background: C.white, border: `1px solid ${C.border}`, cursor: "pointer", fontSize: 16, fontWeight: 700, color: C.teal }}>+</button>
-                    {/* Maximum reprenable sur ce lot (livré − déjà repris) */}
-                    {mode === "return" && typeof (l as perimes.PerimeLine).deliveredQty === "number" && (() => {
-                      const m = (l as perimes.PerimeLine).deliveredQty!;
-                      return <span style={{ marginLeft: 4, fontSize: 12, fontWeight: 800, color: C.red, whiteSpace: "nowrap" as const }}>(max {m} reprenable{m > 1 ? "s" : ""})</span>;
-                    })()}
-                  </div>
-
-                  <input type="number" step="0.01" value={l.unitPrice}
-                    onChange={e => {
-                      const v = Number(e.target.value) || 0;
-                      mode === "return"
-                        ? setReturns(p => p.map((x, j) => j === i ? { ...x, unitPrice: v } : x))
-                        : setExchanges(p => p.map((x, j) => j === i ? { ...x, unitPrice: v } : x));
-                    }}
-                    title="Prix unitaire"
-                    style={{ width: 90, padding: "8px 10px", borderRadius: 8, border: `1px solid ${C.border}`, fontSize: 13, fontFamily: "inherit", color: C.text, outline: "none" }} />
-
-                  {mode === "return" && (
-                    <input value={(l as perimes.PerimeLine).lot || ""}
-                      onChange={e => setReturns(p => p.map((x, j) => j === i ? { ...x, lot: e.target.value, lotId: undefined } : x))}
-                      onBlur={() => lookupLot(i)}
-                      placeholder="N° de lot"
-                      style={{ flex: 1, minWidth: 90, padding: "8px 10px", borderRadius: 8, border: `1px solid ${C.border}`, fontSize: 13, fontFamily: "inherit", color: C.text, outline: "none" }} />
-                  )}
-
-                  <span style={{ marginLeft: "auto", fontSize: 14, fontWeight: 800, color: mode === "return" ? C.orange : C.green }}>
-                    {mode === "return" ? "−" : ""}{fmt(l.qty * l.unitPrice)}
-                  </span>
-                </div>
-
-                {/* Provenance du prix : un prix estimé ne doit pas passer pour un prix facturé. */}
-                {mode === "return" && (() => {
-                  const r = l as perimes.PerimeLine;
-                  if (lotLoading === r.product.id) {
-                    return <div style={{ fontSize: 10.5, color: C.muted, marginTop: 6 }}>Recherche du prix payé…</div>;
-                  }
-                  const facture = r.source === "facture";
-                  return (
-                    <div style={{ fontSize: 10.5, marginTop: 6, color: facture ? C.green : C.orange, display: "flex", gap: 6, flexWrap: "wrap" as const }}>
-                      <span style={{ fontWeight: 700 }}>
-                        {!facture ? `Prix catalogue ${fmt(r.basePrice)} — estimé`
-                          : r.basePrice === 0 ? "Produit offert à l'origine — reprise 0 €"
-                          : `Prix payé ${fmt(r.basePrice)}`}
-                        {facture && r.basePrice > 0 && <Struck list={r.paidGross ?? (r.product.lst_price || 0)} price={r.basePrice} pct={r.paidGross != null ? r.paidDiscount : undefined} />}
-                      </span>
-                      {facture && r.invoiceDate && <span style={{ color: C.muted }}>livré le {r.invoiceDate}</span>}
-                      {facture && r.orderName && <span style={{ color: C.muted }}>· commande <OdooLink session={session} id={r.orderId} label={r.orderName} /></span>}
-                      <span style={{ color: C.muted }}>· reprise {Math.round(bareme.taux * 100)} %{!facture && bareme.rsf > 0 ? ` (RSF ${(bareme.rsf * 100).toFixed(2).replace(/\.?0+$/, "")} %)` : ""}</span>
-                      {!facture && <span style={{ color: C.muted }}>· saisis le n° de lot pour le prix réel</span>}
-                    </div>
-                  );
-                })()}
-
-                {mode === "return" && (() => {
-                  const r = l as perimes.PerimeLine;
-                  if (typeof r.deliveredQty !== "number") return null;
-                  if (r.qty <= r.deliveredQty) return null;
-                  return (
-                    <div style={{ fontSize: 11, marginTop: 6, padding: "7px 9px", background: C.redSoft, border: `1px solid ${C.red}44`, borderRadius: 8, color: C.red, lineHeight: 1.45 }}>
-                      Quantité supérieure au livré : {r.qty} demandés pour {r.deliveredQty} reprenable{r.deliveredQty > 1 ? "s" : ""} sur ce lot.
-                    </div>
-                  );
-                })()}
-
-                {/* Prix retrouvé anormalement élevé face au catalogue : ligne de
-                    vente mal rattachée, ou prix au carton. On alerte au lieu de
-                    laisser passer une reprise de 187 € sur un testeur. */}
-                {mode === "return" && (l as perimes.PerimeLine).suspicious && (
-                  <div style={{ fontSize: 11, marginTop: 6, padding: "7px 9px", background: C.redSoft, border: `1px solid ${C.red}44`, borderRadius: 8, color: C.red, lineHeight: 1.45 }}>
-                    Prix douteux : {fmt((l as perimes.PerimeLine).basePrice)} retrouvé alors que le catalogue est à {fmt(l.product.lst_price || 0)}.
-                    {(l as perimes.PerimeLine).orderName ? ` Vérifie ${(l as perimes.PerimeLine).orderName} dans Odoo` : " Vérifie la commande d'origine"} — corrige le prix à la main si besoin.
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
-
-        {/* Reliquat : produits qui tiennent dans le montant restant */}
-        {mode === "exchange" && remaining >= 1 && fillers.length > 0 && (
-          <div style={{ marginBottom: 12, padding: "10px 12px", borderRadius: 14, background: C.white, border: `1px solid ${C.border}` }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 8 }}>
-              <span style={{ flex: 1, fontSize: 12.5, fontWeight: 800, color: C.text }}>Il reste {fmt(remaining)} de reprise — à compléter avec :</span>
-              <button onClick={proposeAI} title="Ajoute d'un coup les articles dont le total s'approche le plus du reliquat"
-                style={{ flexShrink: 0, height: 32, padding: "0 14px", borderRadius: 999, border: "none", background: C.teal, color: "#fff", fontSize: 12.5, fontWeight: 800, cursor: "pointer", fontFamily: "inherit" }}>
-                ✨ Proposition IA
-              </button>
-            </div>
-            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" as const }}>
-              {fillers.map(({ p, price }) => (
-                <button key={p.id} onClick={() => { setMode("exchange"); addProduct(p, "exchange"); }} title={`${p.default_code || ""} ${p.name}`}
-                  style={{ display: "flex", alignItems: "center", gap: 8, maxWidth: "100%", height: 34, padding: "0 12px", borderRadius: 999, border: `1.5px solid ${C.border}`, background: C.white, cursor: "pointer", fontFamily: "inherit" }}>
-                  <span style={{ fontSize: 12.5, fontWeight: 600, color: C.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" as const, maxWidth: 220 }}>{p.name}</span>
-                  <span style={{ fontSize: 12.5, fontWeight: 800, color: C.teal, flexShrink: 0 }}>{fmt(price)}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* Commandes à joindre au BC de reprise (pas pour un avoir) */}
-        {joinable.length > 0 && (
-          <div style={{ background: C.white, border: `1px solid ${joinIds.length ? C.tealMid : C.border}`, borderRadius: 14, padding: "10px 14px", marginBottom: 12 }}>
-            <button onClick={() => setShowJoin(v => !v)}
-              style={{ width: "100%", display: "flex", alignItems: "center", gap: 8, background: "none", border: "none", padding: 0, cursor: "pointer", fontFamily: "inherit", textAlign: "left" as const }}>
-              <span style={{ flex: 1, fontSize: 13, fontWeight: 800, color: joinIds.length ? C.tealDark : C.text }}>
-                Commandes à joindre ({joinable.length}){joinIds.length ? ` · ${joinIds.length} jointe${joinIds.length > 1 ? "s" : ""}` : ""}
-              </span>
-              <span style={{ color: C.muted, fontSize: 15, transform: showJoin ? "rotate(90deg)" : "none", transition: "transform 0.2s" }}>›</span>
+        <div style={{ display: "flex", alignItems: "baseline", gap: 10, padding: "2px 0 4px" }}>
+          {completing ? (
+            <span style={{ fontSize: 18, fontWeight: 800, color: C.orange }}>Échange de la reprise {completing.name} <span style={{ fontSize: 12.5, fontWeight: 600, color: C.muted }}>— {fmt(completing.value)} à échanger</span></span>
+          ) : <>
+            <span style={{ fontSize: 18, fontWeight: 800, color: C.tealDark }}>Nouvelle reprise périmés</span>
+            <span style={{ fontSize: 12.5, color: C.muted }}>les produits repris à gauche, l&apos;échange à droite</span>
+          </>}
+          {completing && (
+            <button onClick={() => { setCompleting(null); setExchanges([]); }}
+              style={{ marginLeft: "auto", background: "none", border: "none", cursor: "pointer", fontFamily: "inherit", fontSize: 12, fontWeight: 700, color: C.muted }}>
+              ✕ Fermer
             </button>
-            {showJoin && (
-              <div style={{ marginTop: 8 }}>
-                <div style={{ fontSize: 11.5, color: C.muted, marginBottom: 8 }}>Confirmées pas encore livrées, ou devis « Validé DC ». Coche celles à joindre au BC de reprise (pas pour un avoir).</div>
-                <div style={{ display: "flex", flexDirection: "column" as const, gap: 6 }}>
-                  {joinable.map(o => {
-                    const on = joinIds.includes(o.id);
+          )}
+        </div>
+      </div>
+
+      {/* Deux colonnes : reprise | échange */}
+      <div style={{ flex: wide ? 1 : "none", minHeight: 0, display: "grid", gridTemplateColumns: wide ? "minmax(0,1fr) minmax(0,1fr)" : "minmax(0,1fr)", gap: 14, padding: "0 20px 12px" }}>
+        {/* 1 · Périmés repris */}
+        <div style={card}>
+          <div style={{ fontSize: 15, fontWeight: 800, color: C.text }}>1 · Périmés repris</div>
+          {completing ? (
+            <div style={{ fontSize: 12.5, color: C.textSec, lineHeight: 1.5 }}>
+              Reprise déjà enregistrée dans <OdooLink session={session} id={completing.id} label={completing.name} /> : <strong style={{ color: C.red }}>{fmt(completing.value)}</strong> à échanger. Ajoute les produits d&apos;échange à droite.
+            </div>
+          ) : <>
+            <input value={rq} onChange={e => {
+              setRq(e.target.value);
+              // Chargement raté à l'ouverture (réseau) : on retente à la saisie, 5 s mini entre deux essais.
+              if (family && deliveredNote && !delivered?.length && Date.now() - retryAt.current > 5000) { retryAt.current = Date.now(); void loadDelivered(family); }
+            }} placeholder="Nom ou code de l'article…" style={input} />
+            {deliveredNote && <div style={{ fontSize: 12, color: C.orange, lineHeight: 1.45 }}>{deliveredNote}</div>}
+            {rq.trim().length >= 2 && (
+              delivered === null ? <div style={{ fontSize: 12, color: C.muted }}>Chargement des articles livrés…</div>
+              : deliveredHits.length === 0 ? <div style={{ fontSize: 12, color: C.muted }}>Aucun article livré à ce client ne correspond à « {rq.trim()} ».</div>
+              : <>
+                <div style={label}>Articles livrés à ce client</div>
+                <div style={{ display: "flex", flexDirection: "column" as const, gap: 6, ...(wide ? {} : { maxHeight: 260, overflowY: "auto" as const }) }}>
+                  {deliveredHits.map(h => {
+                    const ok = h.deliveredQty > 0;
                     return (
-                      <label key={o.id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 10px", borderRadius: 10, border: `1px solid ${on ? C.tealMid : C.border}`, background: on ? C.tealSoft : C.bg, cursor: "pointer" }}>
-                        <input type="checkbox" checked={on} onChange={() => setJoinIds(ids => on ? ids.filter(x => x !== o.id) : [...ids, o.id])}
-                          style={{ width: 20, height: 20, accentColor: C.teal, flexShrink: 0 }} />
-                        <span style={{ flex: 1, minWidth: 0 }}>
-                          <a href={perimes.odooRecordUrl(session, "sale.order", o.id)} target="_blank" rel="noreferrer" onClick={e => e.stopPropagation()}
-                            style={{ display: "block", fontSize: 12.5, fontWeight: 800, color: C.teal }}>{o.name}</a>
-                          <span style={{ display: "block", fontSize: 11, color: C.muted }}>
-                            {String(o.date_order || "").slice(0, 10).split("-").reverse().join("/")}
-                            {o.state === "sale" ? " · confirmée" : " · devis Validé DC"}
-                            {Array.isArray(o.user_id) ? ` · ${o.user_id[1]}` : ""}
-                          </span>
-                          {(o._type || o.client_order_ref) && (
-                            <span style={{ display: "block", fontSize: 11, fontWeight: 700, color: C.textSec }}>
-                              {[o._type, o.client_order_ref && `Réf. ${o.client_order_ref}`].filter(Boolean).join(" · ")}
-                            </span>
-                          )}
-                          {o._note && <span title={o._note} style={{ display: "block", fontSize: 11, fontStyle: "italic", color: C.orange, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" as const }}>{o._note}</span>}
-                        </span>
-                        <span style={{ fontSize: 12.5, fontWeight: 800, color: C.tealDark, flexShrink: 0 }}>{fmt(o.amount_total || 0)}</span>
-                      </label>
+                      <button key={h.product.id} onClick={() => addDelivered(h)} disabled={!ok}
+                        style={{ display: "block", padding: "9px 12px", background: ok ? C.greenSoft : C.bg, border: `1px solid ${ok ? C.green + "44" : C.border}`, borderRadius: 10, cursor: ok ? "pointer" : "default", fontFamily: "inherit", textAlign: "left" as const }}>
+                        <div style={{ fontSize: 13, fontWeight: 700, color: ok ? C.text : C.muted }}>
+                          {h.product.default_code && <span style={{ fontFamily: "monospace", color: C.muted, fontWeight: 600, marginRight: 6 }}>{h.product.default_code}</span>}
+                          {h.product.name}
+                        </div>
+                        <div style={{ fontSize: 11, color: C.muted }}>
+                          livré {h.delivered} · déjà repris {h.returned} · <strong style={{ color: ok ? C.green : C.red }}>{ok ? `${h.deliveredQty} reprenable${h.deliveredQty > 1 ? "s" : ""}` : "déjà tout repris"}</strong>
+                        </div>
+                      </button>
                     );
                   })}
                 </div>
-              </div>
+              </>
             )}
-          </div>
-        )}
-
-        {/* Récap + validation : onglet Échange seulement. Onglet « Périmés repris » :
-             la valeur reprise (décote appliquée), sans les boutons (21/12/2026). */}
-        {mode === "return" ? (
-          <div style={{ background: "#0f172a", borderRadius: 16, padding: "14px 16px" }}>
-            <Row label="Valeur des périmés repris (décote appliquée)" value={`−${fmt(returnsTotal)}`} color="#fb923c" />
-          </div>
-        ) : (
-        <div style={{ background: "#0f172a", borderRadius: 16, padding: "14px 16px" }}>
-          <Row label="Valeur des périmés repris (décote appliquée)" value={`−${fmt(returnsTotal)}`} color="#fb923c" />
-          <Row label="Produits d'échange" value={fmt(exchangesTotal)} color="#5eead4" />
-          {adjustment !== 0 && (
-            <Row label={adjustment > 0 ? "Remise sur la reprise (solde à 0)" : "Remise sur l'échange (solde à 0)"}
-              value={`${adjustment > 0 ? "+" : "−"}${fmt(Math.abs(adjustment))}`} color="rgba(255,255,255,0.7)" />
-          )}
-          <div style={{ borderTop: "1px solid rgba(255,255,255,0.12)", marginTop: 8, paddingTop: 8, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <span style={{ fontSize: 13, fontWeight: 700, color: "#fff" }}>Solde du BC</span>
-            <span style={{ fontSize: 19, fontWeight: 800, color: "#5eead4" }}>{fmt(0)}</span>
-          </div>
-          {/* Le BC est toujours à 0 : on signale ce que l'ajustement absorbe. */}
-          {adjustment < -0.005 && (
-            <div style={{ fontSize: 11, color: "#fdba74", marginTop: 6, lineHeight: 1.45 }}>
-              L&apos;échange dépasse la reprise de {fmt(-adjustment)} — offert, rien n&apos;est facturé en plus.
-            </div>
-          )}
-
-          {completing ? (
-            <button onClick={completeExchange} disabled={submitting || exchanges.length === 0 || gapTooBig}
-              style={{ width: "100%", marginTop: 12, padding: "13px 0", borderRadius: 999, border: "none", fontSize: 14, fontWeight: 800, fontFamily: "inherit",
-                background: exchanges.length === 0 || gapTooBig ? "rgba(255,255,255,0.12)" : "#2dd4bf", color: exchanges.length === 0 || gapTooBig ? "rgba(255,255,255,0.4)" : "#0f172a",
-                cursor: exchanges.length === 0 || gapTooBig ? "default" : "pointer" }}>
-              {submitting ? "Enregistrement…" : exchanges.length === 0 ? "Ajoute les produits d'échange" : gapTooBig ? `Écart ${fmt(gap)} — 2 € maximum` : `Ajouter l'échange au BC ${completing.name} →`}
-            </button>
-          ) : <>
-          <button onClick={() => validate("exchange")} disabled={submitting || returns.length === 0 || sansReprise || exchanges.length === 0 || gapTooBig}
-            style={{ width: "100%", marginTop: 12, padding: "13px 0", borderRadius: 999, border: "none", fontSize: 14, fontWeight: 800, fontFamily: "inherit",
-              background: (returns.length === 0 || sansReprise || exchanges.length === 0 || gapTooBig) ? "rgba(255,255,255,0.12)" : "#2dd4bf",
-              color: (returns.length === 0 || sansReprise || exchanges.length === 0 || gapTooBig) ? "rgba(255,255,255,0.4)" : "#0f172a",
-              cursor: (returns.length === 0 || sansReprise || exchanges.length === 0 || gapTooBig) ? "default" : "pointer" }}>
-            {submitting ? "Création…"
-              : sansReprise ? "Reprise non autorisée pour ce statut"
-              : returns.length === 0 ? "Saisis un produit périmé"
-              : exchanges.length === 0 ? "Ajoute les produits d'échange"
-              : gapTooBig ? `Écart ${fmt(gap)} entre reprise et échange — 2 € maximum`
-              : "Créer le BC de retour →"}
-          </button>
-          {/* Sans échange tout de suite : reprise enregistrée (échange plus tard) ou avoir en brouillon. */}
-          {returns.length > 0 && !sansReprise && (
-            <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
-              <button onClick={() => validate("later")} disabled={submitting}
-                style={{ flex: 1, padding: "10px 0", borderRadius: 999, border: "1px solid rgba(255,255,255,0.25)", background: "transparent", color: "#fff", fontSize: 12.5, fontWeight: 700, fontFamily: "inherit", cursor: "pointer" }}>
-                Enregistrer, échanger plus tard
-              </button>
-              <button onClick={() => validate("refund")} disabled={submitting}
-                style={{ flex: 1, padding: "10px 0", borderRadius: 999, border: "1px solid rgba(251,146,60,0.6)", background: "transparent", color: "#fdba74", fontSize: 12.5, fontWeight: 700, fontFamily: "inherit", cursor: "pointer" }}>
-                Avoir ({fmt(returnsTotal)})
-              </button>
-            </div>
-          )}
+            <div style={label}>Repris</div>
+            {returns.length === 0 ? (
+              <div style={{ fontSize: 12.5, color: C.muted, padding: "10px 2px" }}>Aucun produit périmé saisi — cherche l&apos;article par son nom ou son code.</div>
+            ) : returns.map((l, i) => {
+              const max = l.deliveredQty;
+              return (
+                <div key={l.product.id} style={{ display: "flex", alignItems: "center", gap: 10, background: C.orangeSoft, border: `1px solid ${C.orange}33`, borderRadius: 12, padding: "9px 12px" }}>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontSize: 13, fontWeight: 700, color: C.text }}>{l.product.default_code ? `${l.product.default_code} · ` : ""}{l.product.name}</div>
+                    <div style={{ fontSize: 11.5, color: C.muted }}>
+                      <strong style={{ color: C.green }}>{fmt(l.unitPrice)}</strong> l&apos;unité
+                      {typeof max === "number" && <> · <strong style={{ color: C.red }}>max {max}</strong></>}
+                    </div>
+                  </div>
+                  <button onClick={() => setReturns(p => p.map((x, j) => j === i ? { ...x, qty: Math.max(1, x.qty - 1) } : x))} style={qtyBtn(C.red, C.redSoft)}>−</button>
+                  <span style={{ minWidth: 24, textAlign: "center" as const, fontSize: 14, fontWeight: 800, color: C.text }}>{l.qty}</span>
+                  <button onClick={() => setReturns(p => p.map((x, j) => j === i && !(typeof max === "number" && x.qty >= max) ? { ...x, qty: x.qty + 1 } : x))} style={qtyBtn(C.tealDark, C.tealSoft)}>+</button>
+                  <span style={{ minWidth: 72, textAlign: "right" as const, fontSize: 15, fontWeight: 800, color: C.orange, whiteSpace: "nowrap" as const }}>{fmt(l.qty * l.unitPrice)}</span>
+                  <button onClick={() => setReturns(p => p.filter((_, j) => j !== i))} title="Retirer"
+                    style={{ background: "none", border: "none", cursor: "pointer", color: C.muted, fontSize: 15, lineHeight: 1 }}>✕</button>
+                </div>
+              );
+            })}
           </>}
-          {!perimeType && exchanges.length > 0 && (
-            <div style={{ fontSize: 10, color: "rgba(255,255,255,0.45)", textAlign: "center" as const, marginTop: 7 }}>
-              Type de gratuité « périmés » absent d&apos;Odoo — lignes d&apos;échange créées sans type
+
+          {/* Commandes à joindre au BC de reprise (pas pour un avoir) */}
+          {joinable.length > 0 && (
+            <div style={{ marginTop: "auto", borderTop: `1px solid ${C.border}`, paddingTop: 10 }}>
+              <button onClick={() => setShowJoin(v => !v)}
+                style={{ width: "100%", display: "flex", alignItems: "center", gap: 8, background: "none", border: "none", padding: 0, cursor: "pointer", fontFamily: "inherit", textAlign: "left" as const }}>
+                <span style={{ flex: 1, fontSize: 13, fontWeight: 800, color: joinIds.length ? C.tealDark : C.text }}>
+                  Commandes à joindre ({joinable.length}){joinIds.length ? ` · ${joinIds.length} jointe${joinIds.length > 1 ? "s" : ""}` : ""}
+                </span>
+                <span style={{ color: C.muted, fontSize: 15, transform: showJoin ? "rotate(90deg)" : "none", transition: "transform 0.2s" }}>›</span>
+              </button>
+              {showJoin && (
+                <div style={{ marginTop: 8 }}>
+                  <div style={{ fontSize: 11.5, color: C.muted, marginBottom: 8 }}>Confirmées pas encore livrées, ou devis « Validé DC ». Coche celles à joindre au BC de reprise (pas pour un avoir).</div>
+                  <div style={{ display: "flex", flexDirection: "column" as const, gap: 6 }}>
+                    {joinable.map(o => {
+                      const on = joinIds.includes(o.id);
+                      return (
+                        <label key={o.id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 10px", borderRadius: 10, border: `1px solid ${on ? C.tealMid : C.border}`, background: on ? C.tealSoft : C.bg, cursor: "pointer" }}>
+                          <input type="checkbox" checked={on} onChange={() => setJoinIds(ids => on ? ids.filter(x => x !== o.id) : [...ids, o.id])}
+                            style={{ width: 20, height: 20, accentColor: C.teal, flexShrink: 0 }} />
+                          <span style={{ flex: 1, minWidth: 0 }}>
+                            <a href={perimes.odooRecordUrl(session, "sale.order", o.id)} target="_blank" rel="noreferrer" onClick={e => e.stopPropagation()}
+                              style={{ display: "block", fontSize: 12.5, fontWeight: 800, color: C.teal }}>{o.name}</a>
+                            <span style={{ display: "block", fontSize: 11, color: C.muted }}>
+                              {String(o.date_order || "").slice(0, 10).split("-").reverse().join("/")}
+                              {o.state === "sale" ? " · confirmée" : " · devis Validé DC"}
+                              {Array.isArray(o.user_id) ? ` · ${o.user_id[1]}` : ""}
+                            </span>
+                            {(o._type || o.client_order_ref) && (
+                              <span style={{ display: "block", fontSize: 11, fontWeight: 700, color: C.textSec }}>
+                                {[o._type, o.client_order_ref && `Réf. ${o.client_order_ref}`].filter(Boolean).join(" · ")}
+                              </span>
+                            )}
+                            {o._note && <span title={o._note} style={{ display: "block", fontSize: 11, fontStyle: "italic", color: C.orange, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" as const }}>{o._note}</span>}
+                          </span>
+                          <span style={{ fontSize: 12.5, fontWeight: 800, color: C.tealDark, flexShrink: 0 }}>{fmt(o.amount_total || 0)}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>
-        )}
-      </div>
-    </div>
-  );
-}
 
-function Row({ label, value, color }: { label: string; value: string; color: string }) {
-  return (
-    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
-      <span style={{ fontSize: 12, color: "rgba(255,255,255,0.55)" }}>{label}</span>
-      <span style={{ fontSize: 13, fontWeight: 700, color }}>{value}</span>
+        {/* 2 · Échange */}
+        <div style={card}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <span style={{ flex: 1, fontSize: 15, fontWeight: 800, color: C.text }}>2 · Échange</span>
+            {remaining >= 1 && fillerPool.length > 0 && (
+              <button onClick={proposeAI} title="Ajoute d'un coup les articles dont le total s'approche le plus du reliquat"
+                style={{ height: 32, padding: "0 14px", borderRadius: 10, border: "none", background: C.teal, color: "#fff", fontSize: 12.5, fontWeight: 800, cursor: "pointer", fontFamily: "inherit" }}>
+                ✨ Proposition IA
+              </button>
+            )}
+          </div>
+          <input value={q} onChange={e => typeSearch(e.target.value)} placeholder="Produit d'échange…" style={input} />
+          {searching && <div style={{ fontSize: 12, color: C.muted }}>Recherche…</div>}
+          {!searching && q.trim().length >= 2 && results.length === 0 && (
+            <div style={{ fontSize: 12, color: C.muted }}>Aucun produit ne correspond à « {q.trim()} ».</div>
+          )}
+          {results.length > 0 && (
+            <div style={{ display: "flex", flexDirection: "column" as const, gap: 5, maxHeight: 240, overflowY: "auto" as const }}>
+              {results.map(p => (
+                <button key={p.id} onClick={() => addExchange(p)}
+                  style={{ display: "flex", alignItems: "center", gap: 10, padding: "9px 12px", background: C.white, border: `1px solid ${C.border}`, borderRadius: 10, cursor: "pointer", fontFamily: "inherit", textAlign: "left" as const }}>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontSize: 13, fontWeight: 600, color: C.text }}>{p.name}</div>
+                    <div style={{ fontSize: 10.5, color: C.muted, fontFamily: "monospace" }}>{p.default_code}</div>
+                  </div>
+                  <span style={{ fontSize: 13, fontWeight: 700, color: C.tealDark }}>{fmt(clientPriceOf(p))}</span>
+                </button>
+              ))}
+            </div>
+          )}
+
+          {/* Reliquat : produits qui tiennent dans le montant restant */}
+          {remaining >= 1 && fillers.length > 0 && (
+            <div>
+              <div style={{ fontSize: 12.5, fontWeight: 800, color: C.text, marginBottom: 6 }}>Il reste {fmt(remaining)} de reprise — à compléter avec :</div>
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" as const }}>
+                {fillers.map(({ p, price }) => (
+                  <button key={p.id} onClick={() => addExchange(p, 1, price)} title={`${p.default_code || ""} ${p.name}`}
+                    style={{ display: "flex", alignItems: "center", gap: 8, maxWidth: "100%", height: 34, padding: "0 12px", borderRadius: 999, border: `1.5px solid ${C.border}`, background: C.white, cursor: "pointer", fontFamily: "inherit" }}>
+                    <span style={{ fontSize: 12.5, fontWeight: 600, color: C.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" as const, maxWidth: 220 }}>{p.name}</span>
+                    <span style={{ fontSize: 12.5, fontWeight: 800, color: C.teal, flexShrink: 0 }}>{fmt(price)}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {exchanges.length > 0 && <div style={label}>Échange</div>}
+          {exchanges.length === 0 ? (
+            <div style={{ flex: wide ? 1 : "none", minHeight: 80, border: `1.5px dashed ${C.border}`, borderRadius: 10, display: "flex", alignItems: "center", justifyContent: "center", color: C.muted, fontSize: 12.5, textAlign: "center" as const, padding: 12 }}>
+              Aucun produit d&apos;échange — touche une suggestion ou cherche un produit
+            </div>
+          ) : exchanges.map((l, i) => (
+            <div key={l.product.id} style={{ display: "flex", alignItems: "center", gap: 10, background: C.greenSoft, border: `1px solid ${C.green}33`, borderRadius: 12, padding: "9px 12px" }}>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontSize: 13, fontWeight: 700, color: C.text }}>{l.product.default_code ? `${l.product.default_code} · ` : ""}{l.product.name}</div>
+                <div style={{ fontSize: 11.5, color: C.muted }}><strong style={{ color: C.green }}>{fmt(l.unitPrice)}</strong> l&apos;unité</div>
+              </div>
+              <button onClick={() => setExchanges(p => p.map((x, j) => j === i ? { ...x, qty: Math.max(1, x.qty - 1) } : x))} style={qtyBtn(C.red, C.redSoft)}>−</button>
+              <span style={{ minWidth: 24, textAlign: "center" as const, fontSize: 14, fontWeight: 800, color: C.text }}>{l.qty}</span>
+              <button onClick={() => setExchanges(p => p.map((x, j) => j === i ? { ...x, qty: x.qty + 1 } : x))} style={qtyBtn(C.tealDark, C.tealSoft)}>+</button>
+              <span style={{ minWidth: 72, textAlign: "right" as const, fontSize: 15, fontWeight: 800, color: C.tealDark, whiteSpace: "nowrap" as const }}>{fmt(l.qty * l.unitPrice)}</span>
+              <button onClick={() => setExchanges(p => p.filter((_, j) => j !== i))} title="Retirer"
+                style={{ background: "none", border: "none", cursor: "pointer", color: C.muted, fontSize: 15, lineHeight: 1 }}>✕</button>
+            </div>
+          ))}
+          {adjustment < -0.005 && exchanges.length > 0 && (
+            <div style={{ fontSize: 11.5, color: C.orange }}>L&apos;échange dépasse la reprise de {fmt(-adjustment)} — offert, rien n&apos;est facturé en plus.</div>
+          )}
+          {!perimeType && exchanges.length > 0 && (
+            <div style={{ fontSize: 10.5, color: C.muted }}>Type de gratuité « périmés » absent d&apos;Odoo — lignes d&apos;échange créées sans type</div>
+          )}
+        </div>
+      </div>
+
+      {/* Barre de solde, toujours visible */}
+      <div style={{ flexShrink: 0, margin: "0 20px 14px", background: "#111827", borderRadius: 16, padding: "12px 16px", display: "flex", alignItems: "center", gap: 18, flexWrap: "wrap" as const, ...(wide ? {} : { position: "sticky" as const, bottom: 14 }) }}>
+        <div>
+          <div style={{ fontSize: 11.5, color: "#9aa4ae" }}>Reprise (décote de {decotePct} % appliquée)</div>
+          <div style={{ fontSize: 18, fontWeight: 800, color: "#ff5a5a" }}>{fmt(returnsTotal)}</div>
+        </div>
+        <div>
+          <div style={{ fontSize: 11.5, color: "#9aa4ae" }}>Échange</div>
+          <div style={{ fontSize: 18, fontWeight: 800, color: "#fff" }}>{fmt(exchangesTotal)}</div>
+        </div>
+        <div>
+          <div style={{ fontSize: 11.5, color: "#9aa4ae" }}>Écart (devis bloqué si écart &gt; 2 €)</div>
+          <div style={{ fontSize: 18, fontWeight: 800, color: gapOk ? "#4ade80" : "#f87171" }}>{fmt(gap)}</div>
+        </div>
+        <span style={{ flex: 1 }} />
+        {completing ? (
+          <button onClick={completeExchange} disabled={!canComplete}
+            style={{ padding: "11px 16px", borderRadius: 10, border: "none", fontSize: 13.5, fontWeight: 800, fontFamily: "inherit",
+              background: canComplete ? C.teal : "rgba(255,255,255,0.12)", color: canComplete ? "#fff" : "rgba(255,255,255,0.4)", cursor: canComplete ? "pointer" : "default" }}>
+            {submitting ? "Enregistrement…" : `Ajouter l'échange au BC ${completing.name}`}
+          </button>
+        ) : <>
+          <button onClick={() => validate("later")} disabled={submitting || returns.length === 0 || sansReprise}
+            style={{ padding: "11px 16px", borderRadius: 10, border: "1px solid #3b4556", background: "transparent", color: returns.length && !sansReprise ? "#e5e9ee" : "rgba(255,255,255,0.35)", fontSize: 13, fontWeight: 700, fontFamily: "inherit", cursor: returns.length && !sansReprise ? "pointer" : "default" }}>
+            Enregistrer, échanger plus tard
+          </button>
+          <button onClick={() => validate("refund")} disabled={submitting || returns.length === 0 || sansReprise}
+            style={{ padding: "11px 16px", borderRadius: 10, border: "1px solid #e08a3c", background: "transparent", color: returns.length && !sansReprise ? "#f5b06f" : "rgba(245,176,111,0.4)", fontSize: 13, fontWeight: 700, fontFamily: "inherit", cursor: returns.length && !sansReprise ? "pointer" : "default" }}>
+            Avoir ({fmt(returnsTotal)})
+          </button>
+          <button onClick={() => validate("exchange")} disabled={!canBC}
+            title={sansReprise ? "Reprise non autorisée pour ce statut" : !returns.length ? "Saisis un produit périmé" : !exchanges.length ? "Ajoute les produits d'échange" : !gapOk ? `Écart ${fmt(gap)} — 2 € maximum` : ""}
+            style={{ padding: "11px 16px", borderRadius: 10, border: "none", fontSize: 13.5, fontWeight: 800, fontFamily: "inherit",
+              background: canBC ? C.teal : "rgba(63,143,132,0.35)", color: canBC ? "#fff" : "rgba(255,255,255,0.5)", cursor: canBC ? "pointer" : "default" }}>
+            {submitting ? "Création…" : "Créer le BC d'échange"}
+          </button>
+        </>}
+      </div>
     </div>
   );
 }

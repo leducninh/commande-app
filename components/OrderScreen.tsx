@@ -1719,7 +1719,7 @@ export default function OrderScreen({ session, onBack, onToast, desktop }: Props
           {step === "hub" && "Fiche client"}
           {step === "catalog" && "Saisie de commande"}
           {step === "history" && "Historique des commandes"}
-          {step === "perime" && "Retour périmés"}
+          {step === "perime" && "Reprise périmés"}
           {step === "assistant" && "Assistant"}
           {step === "bon" && "Import bon de commande"}
           {step === "perimesReport" && "Périmés — tous clients"}
@@ -3471,7 +3471,7 @@ function ClientHub({ session, client, hasDraft, onPrep, onOrder, onHistory, onAp
     { key: "history", icon: "clock", title: "Historique", subtitle: "Commandes passées", primary: false, badge: false, onClick: onHistory },
     { key: "rdv", icon: "calendar", title: "Prendre un RDV", subtitle: "Calendrier Odoo", primary: false, badge: false, onClick: onAppointment },
     { key: "note", icon: "note", title: "Note client", subtitle: "Compte rendu, vocal ou écrit", primary: false, badge: false, onClick: onNote },
-    { key: "perime", icon: "package", title: "Retour périmés", subtitle: "Reprise + échange", primary: false, badge: false, onClick: onPerime },
+    { key: "perime", icon: "package", title: "Reprise périmés", subtitle: "Reprise + échange", primary: false, badge: false, onClick: onPerime },
     { key: "sign", icon: "sign", title: "Contrats", subtitle: "Faire signer, suivre", primary: false, badge: false, onClick: onSign },
   ];
 

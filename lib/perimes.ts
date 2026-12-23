@@ -18,7 +18,8 @@ const MONTHS_FR = ["Janvier", "Février", "Mars", "Avril", "Mai", "Juin",
 
 // D'où vient le prix affiché sur une ligne de reprise — l'UI doit le montrer,
 // un prix estimé ne doit jamais passer pour un prix facturé.
-export type PriceSource = "facture" | "catalogue" | "manuel";
+// "client" = prix catalogue actuel au tarif actuel du client (reprise sans lot, 24/12/2026).
+export type PriceSource = "facture" | "catalogue" | "manuel" | "client";
 
 export interface PerimeLine {
   product: any;
@@ -149,7 +150,7 @@ export function resolveBareme(client: any, reseau: string): { bareme: Bareme; so
 // Le RSF ne sert que de repli, pour estimer ce que le client a payé quand on
 // n'a pas retrouvé le lot et qu'on part du prix catalogue.
 export function reprisePrice(basePrice: number, b: Bareme, source: PriceSource): number {
-  const paid = source === "facture" ? basePrice : basePrice * (1 - b.rsf);
+  const paid = source === "facture" || source === "client" ? basePrice : basePrice * (1 - b.rsf);
   // Arrondi au centime : ce prix part tel quel dans price_unit d'une ligne de
   // vente. Un 12,11136 € non arrondi produit des écarts de centimes à la facture
   // et s'affiche mal partout.
@@ -575,6 +576,77 @@ async function buildLotHits(
     .filter((x): x is LotHit => x !== null);
 }
 
+// ── Articles livrés au client, SANS lot (24/12/2026) ─────────────────────────
+// Les DC ne saisissent jamais de n° de lot : ils cherchent l'article par nom ou
+// par code. Pour chaque article : total livré sur TOUTES les livraisons validées
+// du client, moins tout ce qui est déjà revenu (reprises précédentes, retours —
+// réceptions du client non annulées, en attente comprises), = reprenable.
+export interface DeliveredProduct {
+  product: any;
+  delivered: number;
+  returned: number;
+  deliveredQty: number;   // reprenable = livré − déjà repris
+}
+
+async function readMoves(session: odoo.OdooSession, domain: any[]): Promise<{ pid: number; qty: number }[]> {
+  const map = (rows: any[], f: string) => rows.map((r: any) => ({ pid: r.product_id?.[0], qty: Number(r[f]) || 0 })).filter(r => r.pid);
+  try {
+    return map(await odoo.searchRead(session, "stock.move", domain, ["product_id", "quantity"], 10000), "quantity");
+  } catch (e) {
+    if (odoo.isNetworkError(e)) throw e;
+    return map(await odoo.searchRead(session, "stock.move", domain, ["product_id", "product_uom_qty"], 10000), "product_uom_qty");
+  }
+}
+
+export async function loadDeliveredProducts(
+  session: odoo.OdooSession,
+  clientId: number,
+  family: number[],
+): Promise<DeliveredProduct[]> {
+  const [out, back] = await Promise.all([
+    readMoves(session, [["picking_id.partner_id", "child_of", family],
+      ["picking_id.picking_type_id.code", "=", "outgoing"], ["state", "=", "done"]]),
+    readMoves(session, [["picking_id.partner_id", "child_of", family],
+      ["picking_id.picking_type_id.code", "=", "incoming"], ["state", "!=", "cancel"]]),
+  ]);
+  const sum = (rows: { pid: number; qty: number }[]) => {
+    const m = new Map<number, number>();
+    for (const r of rows) m.set(r.pid, (m.get(r.pid) || 0) + r.qty);
+    return m;
+  };
+  const deliv = sum(out), ret = sum(back);
+  const ids = Array.from(deliv.keys());
+  const products: any[] = ids.length ? await odoo.callMethod(session, "product.product", "search_read", [], {
+    domain: [["id", "in", ids]], fields: ["id", "name", "default_code", "lst_price", "product_tmpl_id", "active"],
+    context: { active_test: false } }) : [];
+  const hits = products.map(p => {
+    const d = deliv.get(p.id) || 0, r = ret.get(p.id) || 0;
+    return { product: p, delivered: d, returned: r, deliveredQty: Math.max(0, d - r) };
+  }).filter(h => h.delivered > 0);
+  try { await db.kvSet(db.STORES.favorites, `delivered-${clientId}`, hits); } catch {}
+  return hits;
+}
+
+export async function cachedDeliveredProducts(clientId: number): Promise<DeliveredProduct[] | null> {
+  try { return (await db.kvGet<DeliveredProduct[]>(db.STORES.favorites, `delivered-${clientId}`)) || null; }
+  catch { return null; }
+}
+
+// Filtre local : code (si la saisie contient des chiffres) puis nom, sans accents.
+export function filterDelivered(all: DeliveredProduct[], query: string): DeliveredProduct[] {
+  const fold = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const q = fold(query.trim());
+  if (q.length < 2) return [];
+  const words = q.split(/\s+/).filter(Boolean);
+  const hasDigit = /\d/.test(q);
+  const byCode = (a: DeliveredProduct, b: DeliveredProduct) =>
+    String(a.product.default_code || "").localeCompare(String(b.product.default_code || ""), "fr", { numeric: true });
+  const code = hasDigit ? all.filter(h => fold(String(h.product.default_code || "")).includes(q)).sort(byCode) : [];
+  const seen = new Set(code.map(h => h.product.id));
+  const name = all.filter(h => !seen.has(h.product.id) && words.every(w => fold(String(h.product.name || "")).includes(w))).sort(byCode);
+  return [...code, ...name].slice(0, 60);
+}
+
 // Un lot saisi « ab-123 » doit retrouver « AB-123 ».
 export function normalizeLot(s: string): string {
   return String(s || "").trim().toUpperCase().replace(/\s+/g, "");
@@ -707,7 +779,7 @@ function rebutTexts(opts: RebutOpts): { origin: string; note: string; labels: st
     `Produits repris :`,
     ...opts.lines.map(l =>
       `• ${l.product.name}${l.lot ? ` — lot ${l.lot}` : ""} × ${l.qty}`
-      + ` — ${l.source === "facture" ? "payé" : "estimé"} ${l.basePrice.toFixed(2)} €`
+      + ` — ${l.source === "facture" ? "payé" : l.source === "client" ? "prix client" : "estimé"} ${l.basePrice.toFixed(2)} €`
       + ` → reprise ${l.unitPrice.toFixed(2)} €`),
   ].join("\n");
   // Le libellé de ligne porte lot + BC + date : dans l'entrepôt, on lit la

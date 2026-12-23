@@ -6,6 +6,13 @@ export interface ChangelogEntry { date: string; items: string[] }
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    date: "2026-12-24",
+    items: [
+      "Reprise périmés (ex-« Retour périmés ») : nouvelle page pensée pour l'iPad en paysage — « Nouvelle reprise périmés » avec les produits repris à gauche et l'échange à droite, et une barre toujours visible en bas : Reprise (décote de x % appliquée) en rouge, Échange, Écart (devis bloqué si écart > 2 € ; en vert quand il est de 2 € ou moins) et les boutons Enregistrer, échanger plus tard / Avoir / Créer le BC d'échange. Les échanges en attente passent dans une pastille orange en haut.",
+      "Reprise périmés : plus de numéro de lot. On cherche l'article livré au client par son nom ou son code ; pour chaque article, quantité livrée sur toutes les livraisons, déjà reprise, et reprenable. La valeur reprise = prix catalogue actuel au tarif actuel du client, moins la décote du statut (ex. 10,58 € −17 % = 8,78 €, −20 % = 7,02 €). Seul le prix après décote est affiché.",
+    ],
+  },
+  {
     date: "2026-12-23",
     items: [
       "Retour périmés, lots livrés au client : le prix payé et la remise sont ceux de la ligne de la commande d'origine (prix unitaire de la commande, barré, et sa remise, ex. 10,24 € −17 % = 8,50 €), et non plus comparés au prix catalogue d'aujourd'hui (qui donnait −21 %). Le prix de reprise part de ce prix payé.",
