@@ -46,23 +46,27 @@ export default function OrderCheck({ session, client, netTotal, gifts, editOrder
   const pct = quotaPct(budget, g.cost);
   const monthQuota = typeof budget === "object" && "budget" in budget && budget.budget
     ? budget.month_quota ?? ((budget.quota || 0) / (budget.month || 12)) : 0;
-  const budgetLine = () => {
-    if (budget === "loading") return <span style={{ color: C.muted }}>Budget de gratuités : chargement…</span>;
-    if (budget === "missing") return <span style={{ color: C.muted }}>Quota de gratuités : à définir.</span>;
-    if (budget === "offline") return <span style={{ color: C.muted }}>Budget de gratuités indisponible hors ligne pour ce client.</span>;
-    if ("error" in budget) return <span style={{ color: C.muted }}>Budget de gratuités indisponible : {budget.error}</span>;
+  // Lignes « Coffre DC » et « Reste » (liste à puces, 23/12/2026).
+  const budgetItems = () => {
+    const muted = (t: React.ReactNode) => [<li key="m" style={{ color: C.muted }}>{t}</li>];
+    if (budget === "loading") return muted("Budget de gratuités : chargement…");
+    if (budget === "missing") return muted("Quota de gratuités : à définir.");
+    if (budget === "offline") return muted("Budget de gratuités indisponible hors ligne pour ce client.");
+    if ("error" in budget) return muted(<>Budget de gratuités indisponible : {budget.error}</>);
     const b = budget as GiftBudget;
-    if (!b.budget) return <span style={{ color: C.muted }}>Aucun budget de gratuités ne suit ce client.</span>;
+    if (!b.budget) return muted("Aucun budget de gratuités ne suit ce client.");
     const used = (b.consumed || 0) + (b.amount || 0), left = (b.quota || 0) - used;
-    return <>
-      Budget {b.budget}{b.is_test ? " (test)" : ""} : <strong>{eur(used)}</strong> sur {eur(b.quota || 0)} à fin {b.month_label}
-      {g.count > 0 && <>, dont {eur(b.amount || 0)} pour cette commande</>}
-      {left >= 0 ? <> · reste <strong>{eur(left)}</strong></> : <> · <strong style={{ color: C.red }}>dépassé de {eur(-left)}</strong></>}
-      {b.over && b.warning && <><br /><strong style={{ color: C.red }}>{b.warning}.</strong></>}
-      {!!b.missing_cost?.length && <><br /><span style={{ color: C.muted }}>Sans prix d&apos;achat dans Odoo, donc compté à 0 € : {b.missing_cost.join(", ")}.</span></>}
-      {b.savedAt && <><br /><span style={{ color: C.muted }}>Hors ligne : budget du {new Date(b.savedAt).toLocaleDateString("fr-FR")}, estimation.</span></>}
-    </>;
+    // Nom affiché : « Coffre DC » (le nom complet du budget reste dans Odoo), sauf budget Grands Comptes.
+    const label = /grands?\s*comptes?/i.test(b.budget) ? "Grands Comptes" : "Coffre DC";
+    return [
+      <li key="b">{label} : <strong>{eur(used)}</strong> / {eur(b.quota || 0)} à fin {b.month_label}{g.count > 0 && <>, dont {eur(b.amount || 0)} pour cette commande</>}</li>,
+      <li key="r">{left >= 0 ? <>Reste : <strong>{eur(left)}</strong></> : <strong style={{ color: C.red }}>Dépassé de {eur(-left)}</strong>}</li>,
+      ...(b.over && b.warning ? [<li key="w"><strong style={{ color: C.red }}>{b.warning}.</strong></li>] : []),
+      ...(b.missing_cost?.length ? [<li key="c" style={{ color: C.muted }}>Sans prix d&apos;achat dans Odoo, donc compté à 0 € : {b.missing_cost.join(", ")}.</li>] : []),
+      ...(b.savedAt ? [<li key="o" style={{ color: C.muted }}>Hors ligne : budget du {new Date(b.savedAt).toLocaleDateString("fr-FR")}, estimation.</li>] : []),
+    ];
   };
+  const ulStyle = { margin: "4px 0 0", paddingLeft: 18 } as const;
 
   const Row = ({ tone, title, children }: { tone: "green" | "orange" | "red" | "muted"; title: string; children: React.ReactNode }) => {
     const col = tone === "green" ? C.green : tone === "orange" ? C.orange : tone === "red" ? C.red : C.muted;
@@ -85,19 +89,25 @@ export default function OrderCheck({ session, client, netTotal, gifts, editOrder
 
         {/* Gratuités : rouge au lieu d'orange (22/12/2026) */}
         <Row tone={giftTone(g.count, pct, budget) === "orange" ? "red" : giftTone(g.count, pct, budget)} title="Gratuités">
-          {g.count === 0 ? "Aucune gratuité." : <>
-            {g.count} article{g.count > 1 ? "s" : ""} offert{g.count > 1 ? "s" : ""} · valeur catalogue {eur(g.value)}
-            {/* % du quota du mois : orange au-delà de 2 %, vert jusqu'à 2 % */}
-            <br /><span style={{ color: pct == null ? undefined : pct > GIFT_PCT_LIMIT ? C.red : C.green, fontWeight: pct == null ? undefined : 700 }}>
-              Prix d&apos;achat <strong>{eur(g.cost)}</strong>
-              {pct != null && typeof budget === "object" && "budget" in budget && <> · <strong>{pctText(pct)}</strong> du quota de {budget.month_label} ({eur(monthQuota)})</>}
-            </span>
-            {g.noCost > 0 && <span style={{ color: C.muted }}> ({g.noCost} sans prix d&apos;achat dans Odoo, compté{g.noCost > 1 ? "s" : ""} 0 €)</span>}
-            {g.offersCount > 0 && <><br />Gratuités des offres = <strong>{eur(g.offersValue)}</strong></>}
-            {g.plvCount > 0 && <><br />PLV offerte{g.plvCount > 1 ? "s" : ""} : {g.plvCount} · coût <strong>{eur(g.plvCost)}</strong>
-              {g.plvNoCost > 0 && <span style={{ color: C.muted }}> ({g.plvNoCost} sans prix d&apos;achat dans Odoo)</span>}</>}
-          </>}
-          <br />{budgetLine()}
+          {/* Présentation en liste (demande du 23/12/2026) :
+              N articles offerts : valeur catalogue (% du total) · Quota · Coffre DC · Reste */}
+          {g.count === 0 ? "Aucune gratuité." : <strong>{g.count} article{g.count > 1 ? "s" : ""} offert{g.count > 1 ? "s" : ""} :</strong>}
+          <ul style={ulStyle}>
+            {g.count > 0 && <>
+              <li>Valeur catalogue : <strong>{eur(g.value)}</strong>{netTotal > 0 && <> ; {pctText((g.value / netTotal) * 100)} du total de la commande</>}</li>
+              {/* Quota du mois : prix d'achat des gratuités / quota du mois — vert jusqu'à 2 %, rouge au-delà */}
+              <li style={{ color: pct == null ? undefined : pct > GIFT_PCT_LIMIT ? C.red : C.green, fontWeight: pct == null ? undefined : 700 }}>
+                {monthQuota > 0 && pct != null
+                  ? <>Quota : <strong>{eur(g.cost)}</strong> / {eur(monthQuota)} ({pctText(pct)} du quota de {typeof budget === "object" && "month_label" in budget ? budget.month_label : "ce mois"})</>
+                  : <>Prix d&apos;achat : <strong>{eur(g.cost)}</strong></>}
+                {g.noCost > 0 && <span style={{ color: C.muted, fontWeight: 400 }}> ({g.noCost} sans prix d&apos;achat dans Odoo, compté{g.noCost > 1 ? "s" : ""} 0 €)</span>}
+              </li>
+            </>}
+            {budgetItems()}
+            {g.offersCount > 0 && <li>Gratuités des offres = <strong>{eur(g.offersValue)}</strong></li>}
+            {g.plvCount > 0 && <li>PLV offerte{g.plvCount > 1 ? "s" : ""} : {g.plvCount} · coût <strong>{eur(g.plvCost)}</strong>
+              {g.plvNoCost > 0 && <span style={{ color: C.muted }}> ({g.plvNoCost} sans prix d&apos;achat dans Odoo)</span>}</li>}
+          </ul>
         </Row>
 
         <Row tone={ruptures.length ? "red" : "green"} title="Ruptures">

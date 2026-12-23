@@ -8,6 +8,7 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     date: "2026-12-23",
     items: [
+      "Check de la commande, Gratuités : présentation en liste — « N articles offerts : » puis Valeur catalogue (et % du total de la commande), Quota (prix d'achat des gratuités / quota du mois, en vert jusqu'à 2 %, en rouge au-delà), Coffre DC (consommé / budget à fin du mois, dont cette commande) et Reste (ou « Dépassé de … » en rouge).",
       "BDC Excel et Préparer le RDV : la remise MEA s'ajoute à la remise du client (17 % client + 15 % MEA = 32 % de remise) au lieu de s'appliquer l'une après l'autre ; « PU remisé HT », totaux du BDC et total remisé de l'écran suivent.",
       "BDC Excel : la colonne du prix remisé (remise MEA et remise client) s'appelle « PU remisé HT € ».",
       "Retour périmés : barème des décotes vérifié — Rose 20 %, Prunelier 30 %, Calendula 50 %, Bourrache 50 %, Anthyllide 30 %, Ambassadeur 20 %, Compagnon 30 %, Challenger 50 % ; les orthographes « Anthillide » et « Campagnon » sont aussi reconnues.",
