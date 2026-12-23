@@ -97,7 +97,10 @@ export async function buildBdc(clients: BdcClient[], images?: BdcImages): Promis
     label("D3", "Code client :", cl.code || "");
     label("D4", "Libellé client :", cl.name);
     ws.getCell("D5").value = "Remise client (%)"; ws.getCell("D5").font = { bold: true };
-    ws.getCell("E5").value = cl.discount / 100; ws.getCell("E5").numFmt = "0%";
+    // Remise client sans arrondi (17,5 % reste 17,5 %), alignée à gauche.
+    const decs = Math.min(6, (String(cl.discount).split(".")[1] || "").length);
+    ws.getCell("E5").value = cl.discount / 100; ws.getCell("E5").numFmt = decs ? `0.${"0".repeat(decs)}%` : "0%";
+    ws.getCell("E5").alignment = { horizontal: "left" };
     ws.getCell("E5").fill = { type: "pattern", pattern: "solid", fgColor: { argb: TEAL_SOFT } };
     // (Mention grise « Offre : … » en G5 retirée — retours DC du 14/12/2026.)
 
@@ -105,7 +108,7 @@ export async function buildBdc(clients: BdcClient[], images?: BdcImages): Promis
     const pcts = Array.from(new Set(c.products.map(p => p.meaPct || 0)));
     // Colonne F : PU avec remise MEA (de l'offre) et remise du client (son tarif, cellule E5).
     const meaLabel = pcts.length === 1 && pcts[0] > 0 ? `remise MEA ${pcts[0]}%` : pcts.some(x => x > 0) ? "remise MEA" : "";
-    const clientLabel = cl.discount > 0 ? `remise ${cl.discount}%` : "";
+    const clientLabel = cl.discount > 0 ? `remise ${cl.discount.toLocaleString("fr-FR", { maximumFractionDigits: 6 })}%` : "";
     const netLabel = meaLabel || clientLabel ? `PU avec ${[meaLabel, clientLabel].filter(Boolean).join(" et ")}` : "PU HT €";
     head.values = ["", "Code article", "Désignation", "Code EAN", "PU sans remise HT €", netLabel, "PPC TTC €", `N-1\n(${year - 1})`, "Proposition commerciale",
       "Date de livraison 1\n…… / …… / ……", "Date de livraison 2\n…… / …… / ……", "Total Remisé HT €"];
