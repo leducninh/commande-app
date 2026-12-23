@@ -39,7 +39,39 @@ export default function ClientNoteModal({ session, client, onClose: onCloseProp,
   const [text, setText] = useState("");
   // Fenêtre agrandie (bouton en haut à droite) ; le choix est retenu sur l'appareil.
   const [big, setBig] = useState(() => { try { return localStorage.getItem("flow_note_big") === "1"; } catch { return false; } });
-  const toggleBig = () => setBig(b => { try { localStorage.setItem("flow_note_big", b ? "0" : "1"); } catch { /* */ } return !b; });
+  // Taille libre : on tire un des 4 coins (souris ou doigt). La fenêtre reste centrée,
+  // elle grandit donc des deux côtés. Retenue sur l'appareil ; le bouton Agrandir/Réduire l'annule.
+  const [size, setSize] = useState<{ w: number; h: number } | null>(() => {
+    try { const v = JSON.parse(localStorage.getItem("flow_note_size") || "null"); return v && v.w > 0 && v.h > 0 ? v : null; } catch { return null; }
+  });
+  const boxRef = useRef<HTMLDivElement | null>(null);
+  const resizedRef = useRef(false);   // relâcher le coin hors de la fenêtre ne doit pas la fermer
+  const toggleBig = () => {
+    const next = size ? false : !big;   // après un redimensionnement manuel : retour à la taille normale
+    setSize(null); setBig(next);
+    try { localStorage.removeItem("flow_note_size"); localStorage.setItem("flow_note_big", next ? "1" : "0"); } catch { /* */ }
+  };
+  const startResize = (sx: 1 | -1, sy: 1 | -1) => (e: React.PointerEvent) => {
+    const box = boxRef.current; if (!box) return;
+    e.preventDefault(); e.stopPropagation();
+    const r = box.getBoundingClientRect(), x0 = e.clientX, y0 = e.clientY;
+    let last = { w: r.width, h: r.height };
+    const move = (ev: PointerEvent) => {
+      const w = Math.round(Math.min(window.innerWidth - 16, Math.max(340, r.width + sx * 2 * (ev.clientX - x0))));
+      const h = Math.round(Math.min(window.innerHeight - 16, Math.max(320, r.height + sy * 2 * (ev.clientY - y0))));
+      last = { w, h }; setSize(last);
+    };
+    resizedRef.current = true;
+    const up = () => {
+      setTimeout(() => { resizedRef.current = false; }, 0);
+      window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", up);
+      try { localStorage.setItem("flow_note_size", JSON.stringify(last)); } catch { /* */ }
+    };
+    window.addEventListener("pointermove", move); window.addEventListener("pointerup", up); window.addEventListener("pointercancel", up);
+  };
+  // Fenêtre agrandie ou redimensionnée : historique et saisie se partagent la hauteur,
+  // la barre G / Surligner reste toujours visible.
+  const tall = big || !!size;
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [pastNotes, setPastNotes] = useState("");   // contenu actuel des Notes DC (HTML)
@@ -172,9 +204,11 @@ export default function ClientNoteModal({ session, client, onClose: onCloseProp,
   };
 
   return (
-    <div className={closing ? "ov closing" : "ov"} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.4)", zIndex: 200, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }} onClick={onClose}>
-      <div onClick={e => e.stopPropagation()}
-        style={{ width: "100%", maxWidth: big ? 980 : 460, maxHeight: big ? "94vh" : "85vh", height: big ? "94vh" : undefined, transition: "max-width .2s ease", display: "flex", flexDirection: "column" as const, background: C.white, borderRadius: 20, boxShadow: C.shadowXl, fontFamily: "'DM Sans', sans-serif", overflow: "hidden" }}>
+    <div className={closing ? "ov closing" : "ov"} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.4)", zIndex: 200, display: "flex", alignItems: "center", justifyContent: "center", padding: size ? 8 : 20 }} onClick={() => { if (!resizedRef.current) onClose(); }}>
+      <div ref={boxRef} onClick={e => e.stopPropagation()}
+        style={{ position: "relative" as const, flexShrink: 0, ...(size
+          ? { width: size.w, height: size.h, maxWidth: "calc(100vw - 16px)", maxHeight: "calc(100vh - 16px)" }
+          : { width: "100%", maxWidth: big ? 980 : 460, maxHeight: big ? "94vh" : "85vh", height: big ? "94vh" : undefined, transition: "max-width .2s ease" }), display: "flex", flexDirection: "column" as const, background: C.white, borderRadius: 20, boxShadow: C.shadowXl, fontFamily: "'DM Sans', sans-serif", overflow: "hidden" }}>
 
         <div style={{ padding: "22px 24px 16px", flexShrink: 0 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 4 }}>
@@ -188,10 +222,10 @@ export default function ClientNoteModal({ session, client, onClose: onCloseProp,
               <div style={{ fontSize: 12, color: C.muted }}>{client?.name}</div>
             </div>
             <span style={{ flex: 1 }} />
-            <button type="button" onClick={toggleBig} title={big ? "Réduire la fenêtre" : "Agrandir la fenêtre"} aria-label={big ? "Réduire la fenêtre" : "Agrandir la fenêtre"}
+            <button type="button" onClick={toggleBig} title={size ? "Revenir à la taille normale" : big ? "Réduire la fenêtre" : "Agrandir la fenêtre"} aria-label={size ? "Revenir à la taille normale" : big ? "Réduire la fenêtre" : "Agrandir la fenêtre"}
               style={{ width: 34, height: 34, borderRadius: 10, border: `1px solid ${C.border}`, background: C.white, color: C.textSec, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                {big
+                {big || size
                   ? <><path d="M4 14h6v6" /><path d="M20 10h-6V4" /><path d="M14 10l7-7" /><path d="M3 21l7-7" /></>
                   : <><path d="M15 3h6v6" /><path d="M9 21H3v-6" /><path d="M21 3l-7 7" /><path d="M3 21l7-7" /></>}
               </svg>
@@ -199,33 +233,33 @@ export default function ClientNoteModal({ session, client, onClose: onCloseProp,
           </div>
         </div>
 
-        <div style={{ flex: 1, overflowY: "auto" as const, padding: "0 24px" }}>
+        <div style={{ flex: 1, padding: "0 24px", ...(tall ? { display: "flex", flexDirection: "column" as const, minHeight: 0, overflow: "hidden", paddingBottom: 6 } : { overflowY: "auto" as const }) }}>
           {/* Historique des notes précédentes */}
           {loadingHistory ? (
             <div style={{ fontSize: 12, color: C.muted, padding: "8px 0" }}>Chargement de l'historique…</div>
           ) : pastNotes ? (
-            <div style={{ marginBottom: 16 }}>
-              <div style={{ fontSize: 11, fontWeight: 700, color: C.muted, textTransform: "uppercase" as const, letterSpacing: "0.05em", marginBottom: 8 }}>Notes DC</div>
-              <div style={{ background: C.bg, borderRadius: 10, padding: "10px 12px", maxHeight: big ? "38vh" : 110, overflowY: "auto" as const, fontSize: big ? 13.5 : 12.5, color: C.textSec, lineHeight: 1.5 }}>
+            <div style={{ marginBottom: tall ? 12 : 16, ...(tall ? { flex: "1 1 0", minHeight: 80, display: "flex", flexDirection: "column" as const } : {}) }}>
+              <div style={{ fontSize: 11, fontWeight: 700, color: C.muted, textTransform: "uppercase" as const, letterSpacing: "0.05em", marginBottom: 8, flexShrink: 0 }}>Notes DC</div>
+              <div style={{ background: C.bg, borderRadius: 10, padding: "10px 12px", ...(tall ? { flex: 1, minHeight: 0 } : { maxHeight: 110 }), overflowY: "auto" as const, fontSize: big ? 13.5 : 12.5, color: C.textSec, lineHeight: 1.5 }}>
                 <SafeHtml html={pastNotes} />
               </div>
             </div>
           ) : (
-            <div style={{ fontSize: 12, color: C.muted, marginBottom: 16 }}>Aucune note précédente pour ce client.</div>
+            <div style={{ fontSize: 12, color: C.muted, marginBottom: 16, flexShrink: 0 }}>Aucune note précédente pour ce client.</div>
           )}
 
           {error && (
             <div style={{ background: C.redSoft, color: C.red, borderRadius: 10, padding: "10px 14px", fontSize: 13, marginBottom: 14 }}>{error}</div>
           )}
 
-          <div style={{ position: "relative" as const }}>
+          <div style={{ position: "relative" as const, ...(tall ? { flex: "1 1 0", minHeight: 90, display: "flex" } : {}) }}>
             <textarea
               ref={areaRef}
               value={text}
               onChange={e => setText(e.target.value)}
               placeholder="Compte rendu de visite, informations utiles sur ce client…"
-              rows={big ? 12 : 3}
-              style={{ width: "100%", boxSizing: "border-box" as const, padding: "12px 14px", paddingRight: speechSupported ? 48 : 14, border: `1.5px solid ${recording ? C.teal : C.border}`, borderRadius: 12, fontSize: 14, fontFamily: "inherit", color: C.text, outline: "none", resize: "vertical" as const }}
+              rows={3}
+              style={{ width: "100%", boxSizing: "border-box" as const, padding: "12px 14px", paddingRight: speechSupported ? 48 : 14, border: `1.5px solid ${recording ? C.teal : C.border}`, borderRadius: 12, fontSize: 14, fontFamily: "inherit", color: C.text, outline: "none", ...(tall ? { height: "100%", resize: "none" as const } : { resize: "vertical" as const }) }}
             />
             {speechSupported && (
               <button type="button" onClick={toggleRecording} title={recording ? "Arrêter la dictée" : "Dicter à la voix"} className={recording ? "rec-pulse" : undefined}
@@ -235,7 +269,7 @@ export default function ClientNoteModal({ session, client, onClose: onCloseProp,
             )}
           </div>
           {/* Mise en forme : sélectionner le texte puis Gras / Surligner */}
-          <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 6 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 6, flexShrink: 0 }}>
             <button type="button" onClick={() => wrap("**")} title="Gras : sélectionne le texte puis appuie"
               style={{ height: 30, padding: "0 12px", borderRadius: 8, border: `1px solid ${C.border}`, background: C.white, cursor: "pointer", fontFamily: "inherit", fontSize: 13, fontWeight: 900, color: C.text }}>G</button>
             <button type="button" onClick={() => wrap("==")} title="Surligner : sélectionne le texte puis appuie"
@@ -245,7 +279,7 @@ export default function ClientNoteModal({ session, client, onClose: onCloseProp,
             <span style={{ fontSize: 11, color: C.muted }}>Sélectionne un passage puis choisis la mise en forme.</span>
           </div>
           {/(\*\*|==)/.test(text) && (
-            <div style={{ marginTop: 8, background: C.bg, borderRadius: 10, padding: "8px 12px", fontSize: 12.5, color: C.textSec, lineHeight: 1.5 }}>
+            <div style={{ marginTop: 8, background: C.bg, borderRadius: 10, padding: "8px 12px", flexShrink: 0, ...(tall ? { maxHeight: 110, overflowY: "auto" as const } : {}), fontSize: 12.5, color: C.textSec, lineHeight: 1.5 }}>
               <div style={{ fontSize: 10.5, fontWeight: 700, color: C.muted, textTransform: "uppercase" as const, letterSpacing: "0.05em", marginBottom: 4 }}>Aperçu</div>
               <SafeHtml html={noteToHtml(text)} />
             </div>
@@ -262,6 +296,15 @@ export default function ClientNoteModal({ session, client, onClose: onCloseProp,
             {saving ? "Enregistrement…" : "Enregistrer"}
           </button>
         </div>
+        {/* Poignées de redimensionnement aux 4 coins */}
+        {([[-1, -1, "nwse-resize"], [1, -1, "nesw-resize"], [-1, 1, "nesw-resize"], [1, 1, "nwse-resize"]] as const).map(([sx, sy, cursor]) => (
+          <div key={`${sx}${sy}`} onPointerDown={startResize(sx, sy)} title="Tirer pour changer la taille"
+            style={{ position: "absolute" as const, width: 22, height: 22, [sx < 0 ? "left" : "right"]: 0, [sy < 0 ? "top" : "bottom"]: 0, cursor, touchAction: "none", zIndex: 2 }}>
+            <div style={{ position: "absolute" as const, width: 9, height: 9, [sx < 0 ? "left" : "right"]: 6, [sy < 0 ? "top" : "bottom"]: 6,
+              [sx < 0 ? "borderLeft" : "borderRight"]: `2px solid ${C.border}`, [sy < 0 ? "borderTop" : "borderBottom"]: `2px solid ${C.border}`,
+              [sy < 0 ? (sx < 0 ? "borderTopLeftRadius" : "borderTopRightRadius") : (sx < 0 ? "borderBottomLeftRadius" : "borderBottomRightRadius")]: 4 }} />
+          </div>
+        ))}
       </div>
     </div>
   );
