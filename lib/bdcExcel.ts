@@ -107,10 +107,7 @@ export async function buildBdc(clients: BdcClient[], images?: BdcImages): Promis
     const head = ws.getRow(7);
     const pcts = Array.from(new Set(c.products.map(p => p.meaPct || 0)));
     // Colonne F : PU avec remise MEA (de l'offre) et remise du client (son tarif, cellule E5).
-    const meaLabel = pcts.length === 1 && pcts[0] > 0 ? `remise MEA ${pcts[0]}%` : pcts.some(x => x > 0) ? "remise MEA" : "";
-    const clientLabel = cl.discount > 0 ? `remise ${cl.discount.toLocaleString("fr-FR", { maximumFractionDigits: 6 })}%` : "";
-    const netLabel = meaLabel || clientLabel ? `PU avec ${[meaLabel, clientLabel].filter(Boolean).join(" et ")}` : "PU HT €";
-    head.values = ["", "Code article", "Désignation", "Code EAN", "PU sans remise HT €", netLabel, "PPC TTC €", `N-1\n(${year - 1})`, "Proposition commerciale",
+    head.values = ["", "Code article", "Désignation", "Code EAN", "PU sans remise HT €", "PU remisé HT", "PPC TTC €", `N-1\n(${year - 1})`, "Proposition commerciale",
       "Date de livraison 1\n…… / …… / ……", "Date de livraison 2\n…… / …… / ……", "Total Remisé HT €"];
     head.height = 36;
     head.eachCell((cell, col) => {

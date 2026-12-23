@@ -8,6 +8,7 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     date: "2026-12-23",
     items: [
+      "BDC Excel : la colonne du prix remisé (remise MEA et remise client) s'appelle « PU remisé HT ».",
       "Retour périmés : barème des décotes vérifié — Rose 20 %, Prunelier 30 %, Calendula 50 %, Bourrache 50 %, Anthyllide 30 %, Ambassadeur 20 %, Compagnon 30 %, Challenger 50 % ; les orthographes « Anthillide » et « Campagnon » sont aussi reconnues.",
       "Note client agrandie : fenêtre 30 % moins large (686 px au lieu de 980 px).",
       "Note client agrandie ou redimensionnée : l'historique prend les 3/4 de la hauteur et la zone de saisie 1/4 (hauteur de la saisie divisée par 2), les boutons G et Surligner restent toujours visibles.",
