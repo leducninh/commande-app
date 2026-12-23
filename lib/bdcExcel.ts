@@ -107,7 +107,7 @@ export async function buildBdc(clients: BdcClient[], images?: BdcImages): Promis
     const head = ws.getRow(7);
     const pcts = Array.from(new Set(c.products.map(p => p.meaPct || 0)));
     // Colonne F : PU remisé = remise MEA (de l'offre) + remise du client (son tarif, cellule E5), additionnées.
-    head.values = ["", "Code article", "Désignation", "Code EAN", "PU sans remise HT €", "PU remisé HT", "PPC TTC €", `N-1\n(${year - 1})`, "Proposition commerciale",
+    head.values = ["", "Code article", "Désignation", "Code EAN", "PU sans remise HT €", "PU remisé HT €", "PPC TTC €", `N-1\n(${year - 1})`, "Proposition commerciale",
       "Date de livraison 1\n…… / …… / ……", "Date de livraison 2\n…… / …… / ……", "Total Remisé HT €"];
     head.height = 36;
     head.eachCell((cell, col) => {
