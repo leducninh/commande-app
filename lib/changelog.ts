@@ -10,6 +10,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     items: [
       "Préparer le RDV / MEA : nouveau calcul de la « Moy. 4 mois » = quantités livrées sur les 12 derniers mois ÷ 3 (au lieu des 24 derniers mois ÷ 6) ; les propositions, la variante conseillée et le message sous l'offre suivent ce calcul.",
       "Préparer le RDV / MEA : colonne « Moy. 4 mois » arrondie à l'unité (0,4 → 0 ; 0,5 → 1) ; retour des colonnes N-1 (quantités livrées l'an dernier) et N (depuis le 1er janvier) pour chaque produit.",
+      "BDC Excel : nouvelle colonne « PU sans remise HT € » après le code EAN ; la colonne du prix remisé devient « PU avec remise MEA 15% et remise 17% » (MEA de l'offre, puis remise du tarif du client) et le total de chaque ligne se calcule sur ce prix. Si le DC change la remise client (case E5) ou le PU sans remise, le PU remisé et les totaux suivent.",
       "BDC Excel : retour de la colonne N-1 (quantités livrées l'an dernier), avant la proposition commerciale.",
       "Retour périmés : bouton « Annuler » retiré du bandeau d'échange d'une reprise en attente.",
       "« Signatures » devient « Contrats » partout (bouton de l'accueil, écran Contrats, liste hors ligne, messages).",
