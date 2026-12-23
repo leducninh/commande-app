@@ -33,6 +33,8 @@ export interface PerimeLine {
   lot?: string;
   lotId?: number;       // id du lot Odoo EXISTANT — à réutiliser, pas à recréer
   deliveredQty?: number; // quantité réellement livrée de ce lot à ce client
+  paidGross?: number;    // prix unitaire de la ligne de la commande d'origine (avant remise)
+  paidDiscount?: number; // remise de cette ligne, en %
 }
 
 // ── Barème par statut client ─────────────────────────────────────────────────
@@ -165,7 +167,7 @@ export async function findPaidPriceByLot(
   clientIds: number | number[],
   productId: number,
   lot: string,
-): Promise<{ netUnit: number; date: string; orderName: string; orderId?: number; lotId: number } | null> {
+): Promise<{ netUnit: number; gross: number; discount: number; date: string; orderName: string; orderId?: number; lotId: number } | null> {
   const wanted = normalizeLot(lot);
   if (!wanted) return null;
 
@@ -186,7 +188,7 @@ export async function findPaidPriceByLot(
   const prices = await resolveNetPrices(session, hits.map((h: any) => h.move_id?.[0]));
   for (const h of hits) {          // déjà triés du plus récent au plus ancien
     const p = prices.get(h.move_id?.[0]);
-    if (p) return { netUnit: p.netUnit, date: String(h.date || "").slice(0, 10), orderName: p.orderName, orderId: p.orderId, lotId: h.lot_id?.[0] };
+    if (p) return { netUnit: p.netUnit, gross: p.gross, discount: p.discount, date: String(h.date || "").slice(0, 10), orderName: p.orderName, orderId: p.orderId, lotId: h.lot_id?.[0] };
   }
   return null;
 }
@@ -221,24 +223,27 @@ async function resolveNetPrices(
     const sol = m.sale_line_id?.[0] ? bySol.get(m.sale_line_id[0]) : null;
     if (!sol) continue;
 
-    // price_subtotal / quantité = prix UNITAIRE réellement payé, remise comprise.
+    // Prix payé = prix unitaire de la ligne × (1 − remise de la ligne) : exactement
+    // ce qu'affiche la commande dans Odoo (ex. 10,24 € −17 % = 8,50 €).
     //
-    // On n'utilise plus price_unit directement : selon la façon dont la commande a
-    // été saisie, il peut porter le total de la ligne et non le prix à l'unité —
-    // d'où un testeur ressorti à 234,62 € au lieu de quelques euros. Le sous-total
-    // divisé par la quantité est juste dans les deux cas, et intègre déjà la remise.
+    // Repli sur sous-total ÷ quantité seulement quand le prix unitaire est
+    // incohérent : certaines commandes portent le TOTAL de la ligne dans price_unit
+    // (un testeur ressorti à 234,62 € au lieu de quelques euros).
     const qty = Number(sol.product_uom_qty) || 0;
     const subtotal = Number(sol.price_subtotal) || 0;
-    const gross = Number(sol.price_unit) || 0;
+    let gross = Number(sol.price_unit) || 0;
     const discount = Number(sol.discount) || 0;
-
-    const netUnit = qty > 0
-      ? subtotal / qty
-      : gross * (1 - discount / 100);   // repli : ligne sans quantité exploitable
+    const fromLine = gross * (1 - discount / 100);
+    const fromSub = qty > 0 ? subtotal / qty : fromLine;
+    let netUnit = fromLine;
+    if (qty > 1 && fromSub > 0 && fromLine > fromSub * 1.5) {
+      netUnit = fromSub;
+      gross = discount < 100 ? fromSub / (1 - discount / 100) : fromSub;
+    }
 
     out.set(m.id, {
       netUnit: Math.round(netUnit * 100) / 100,
-      gross, discount,
+      gross: Math.round(gross * 100) / 100, discount,
       orderName: String(sol.order_id?.[1] || ""),
       orderId: sol.order_id?.[0],
     });
@@ -332,6 +337,8 @@ export interface LotHit {
   lotId: number;
   deliveredQty: number;
   netUnit: number | null;   // null = ligne de vente introuvable
+  paidGross?: number;       // prix unitaire de la ligne d'origine, avant remise
+  paidDiscount?: number;    // remise de cette ligne, en %
   date: string;
   orderName: string;
   orderId?: number;
@@ -557,6 +564,8 @@ async function buildLotHits(
         deliveredQty: Math.max(0, (Number(r._total) || 0)
           - (returned?.get(`${r.product_id[0]}|${normalizeLot(String(r.lot_id[1]))}`) || 0)),
         netUnit: p ? p.netUnit : null,
+        paidGross: p?.gross,
+        paidDiscount: p?.discount,
         date: String(r.date || "").slice(0, 10),
         orderName: p?.orderName || "",
         orderId: p?.orderId,

@@ -8,6 +8,7 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     date: "2026-12-23",
     items: [
+      "Retour périmés, lots livrés au client : le prix payé et la remise sont ceux de la ligne de la commande d'origine (prix unitaire de la commande, barré, et sa remise, ex. 10,24 € −17 % = 8,50 €), et non plus comparés au prix catalogue d'aujourd'hui (qui donnait −21 %). Le prix de reprise part de ce prix payé.",
       "Check de la commande, Gratuités : présentation en liste — « N articles offerts : » puis Valeur catalogue (et % du total de la commande), Quota (prix d'achat des gratuités / quota du mois, en vert jusqu'à 2 %, en rouge au-delà), Coffre DC (consommé / budget à fin du mois, dont cette commande) et Reste (ou « Dépassé de … » en rouge).",
       "BDC Excel et Préparer le RDV : la remise MEA s'ajoute à la remise du client (17 % client + 15 % MEA = 32 % de remise) au lieu de s'appliquer l'une après l'autre ; « PU remisé HT », totaux du BDC et total remisé de l'écran suivent.",
       "BDC Excel : la colonne du prix remisé (remise MEA et remise client) s'appelle « PU remisé HT € ».",

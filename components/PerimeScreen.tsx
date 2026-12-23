@@ -23,11 +23,15 @@ const fmt = (n: number) =>
   new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" }).format(n);
 
 // Prix catalogue barré quand le prix affiché est plus bas (remise client, ex. −17 %).
-function Struck({ list, price }: { list: number; price: number }) {
+// Prix barré + remise. Avec `pct` (remise de la ligne de commande d'origine),
+// on affiche cette remise telle quelle ; sinon on la déduit de l'écart.
+function Struck({ list, price, pct }: { list: number; price: number; pct?: number }) {
   if (!list || list - price < 0.01) return null;
+  const p = pct != null && pct > 0 ? pct : (1 - price / list) * 100;
+  const txt = Number.isInteger(Math.round(p * 10) / 10) ? String(Math.round(p)) : (Math.round(p * 10) / 10).toFixed(1).replace(".", ",");
   return (
     <span style={{ fontSize: 10.5, color: C.muted, fontWeight: 600, marginLeft: 5 }}>
-      <span style={{ textDecoration: "line-through" }}>{fmt(list)}</span>{" "}−{Math.round((1 - price / list) * 100)} %
+      <span style={{ textDecoration: "line-through" }}>{fmt(list)}</span>{" "}−{txt} %
     </span>
   );
 }
@@ -396,6 +400,8 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
           orderName: hit.orderName,
           orderId: hit.orderId,
           lotId: hit.lotId,
+          paidGross: hit.gross,
+          paidDiscount: hit.discount,
           suspicious: perimes.isPaidPriceSuspicious(hit.netUnit, x.product.lst_price || 0),
         };
       }));
@@ -419,6 +425,8 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
       invoiceDate: known ? h.date : undefined,
       orderName: known ? h.orderName : undefined,
       orderId: known ? h.orderId : undefined,
+      paidGross: known ? h.paidGross : undefined,
+      paidDiscount: known ? h.paidDiscount : undefined,
       suspicious: known && perimes.isPaidPriceSuspicious(base, h.product.lst_price || 0),
     }, ...prev]);
     setQ(""); setResults([]); setLotHits([]); setLotNote("");
@@ -819,7 +827,7 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
                     {h.netUnit != null ? (
                       <>
                         <div style={{ fontSize: 13, fontWeight: 800, color: C.green }}>{fmt(h.netUnit)}</div>
-                        <div style={{ fontSize: 9.5, color: C.muted }}>payé<Struck list={h.product.lst_price || 0} price={h.netUnit} /></div>
+                        <div style={{ fontSize: 9.5, color: C.muted }}>payé<Struck list={h.paidGross ?? (h.product.lst_price || 0)} price={h.netUnit} pct={h.paidGross != null ? h.paidDiscount : undefined} /></div>
                       </>
                     ) : (
                       <div style={{ fontSize: 10.5, color: C.orange, fontWeight: 700 }}>prix inconnu</div>
@@ -945,7 +953,7 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
                         {!facture ? `Prix catalogue ${fmt(r.basePrice)} — estimé`
                           : r.basePrice === 0 ? "Produit offert à l'origine — reprise 0 €"
                           : `Prix payé ${fmt(r.basePrice)}`}
-                        {facture && r.basePrice > 0 && <Struck list={r.product.lst_price || 0} price={r.basePrice} />}
+                        {facture && r.basePrice > 0 && <Struck list={r.paidGross ?? (r.product.lst_price || 0)} price={r.basePrice} pct={r.paidGross != null ? r.paidDiscount : undefined} />}
                       </span>
                       {facture && r.invoiceDate && <span style={{ color: C.muted }}>livré le {r.invoiceDate}</span>}
                       {facture && r.orderName && <span style={{ color: C.muted }}>· commande <OdooLink session={session} id={r.orderId} label={r.orderName} /></span>}
