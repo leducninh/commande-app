@@ -133,13 +133,13 @@ export default function SignatureScreen({ session, client, startNew = false, onC
     try { const url = await onsiteUrl(session, r.id); if (w) w.location.href = url; else window.location.href = url; }
     catch (e: any) {
       w?.close();
-      toast(e instanceof OnsiteUnavailable ? "Signature sur place : installer le module wala_signature_flow dans Odoo." : `Impossible d'ouvrir la signature : ${errMsg(e)}`);
+      toast(e instanceof OnsiteUnavailable ? "Contrat sur place : installer le module wala_signature_flow dans Odoo." : `Impossible d'ouvrir le contrat : ${errMsg(e)}`);
     } finally { setBusy(null); }
   };
   const doResend = async (r: SignRequest) => {
     setBusy(r.id);
     try {
-      const q = await runOrQueue(session, "sign.resend", `Relance signature — ${r.reference}`, [r.id]);
+      const q = await runOrQueue(session, "sign.resend", `Relance contrat — ${r.reference}`, [r.id]);
       toast(q.queued ? "Hors ligne : relance enregistrée, envoi au retour du réseau" : `Relance envoyée à ${r.signer?.email || r.signer?.name || "le signataire"}`);
       if (!q.queued) await reload();
     }
@@ -148,7 +148,7 @@ export default function SignatureScreen({ session, client, startNew = false, onC
   const doCancel = async (r: SignRequest) => {
     setConfirmCancel(null); setBusy(r.id);
     try {
-      const q = await runOrQueue(session, "sign.cancel", `Annulation signature — ${r.reference}`, [r.id]);
+      const q = await runOrQueue(session, "sign.cancel", `Annulation contrat — ${r.reference}`, [r.id]);
       toast(q.queued ? "Hors ligne : annulation enregistrée, envoi au retour du réseau" : "Demande annulée");
       if (!q.queued) await reload();
     }
@@ -255,8 +255,8 @@ export default function SignatureScreen({ session, client, startNew = false, onC
           <div style={{ display: "flex", alignItems: "flex-end", gap: 16, flexWrap: "wrap" }}>
             <div style={{ flex: 1, minWidth: 220 }}>
               <div style={{ fontSize: 12, fontWeight: 800, letterSpacing: ".08em", textTransform: "uppercase", opacity: .85 }}>{client ? client.name : "Mes contrats"}</div>
-              <div style={{ fontSize: 28, fontWeight: 800, lineHeight: 1.15, marginTop: 2 }}>Contrats & signatures</div>
-              <div style={{ fontSize: 13, opacity: .85, marginTop: 4 }}>Envoie un contrat par e-mail ou fais-le signer sur place, puis suis-le jusqu'à la signature.</div>
+              <div style={{ fontSize: 28, fontWeight: 800, lineHeight: 1.15, marginTop: 2 }}>Contrats</div>
+              <div style={{ fontSize: 13, opacity: .85, marginTop: 4 }}>Envoie un contrat par e-mail ou fais-le signer sur place, puis suis-le jusqu'à ce qu'il soit signé.</div>
             </div>
             <button onClick={() => setWizard(true)} className="press"
               style={{ display: "inline-flex", alignItems: "center", gap: 8, height: 46, padding: "0 20px", borderRadius: 14, background: "#fff", color: C.indigo, border: "none", cursor: "pointer", fontFamily: "inherit", fontSize: 14.5, fontWeight: 800, boxShadow: "0 10px 26px rgba(15,23,42,.22)" }}>
@@ -302,7 +302,7 @@ export default function SignatureScreen({ session, client, startNew = false, onC
           <div onClick={e => e.stopPropagation()} style={{ width: "100%", maxWidth: 400, background: C.white, borderRadius: 20, padding: 22, boxShadow: C.shadowLg, animation: "mPopIn .2s" }}>
             <div style={{ fontSize: 17, fontWeight: 800, color: C.text }}>Annuler cette demande ?</div>
             <div style={{ fontSize: 13.5, color: C.textSec, marginTop: 8, lineHeight: 1.5 }}>
-              « {splitName(confirmCancel.templateName).tail} » pour {confirmCancel.client?.name || confirmCancel.signer?.name}. Le lien de signature envoyé ne fonctionnera plus.
+              « {splitName(confirmCancel.templateName).tail} » pour {confirmCancel.client?.name || confirmCancel.signer?.name}. Le lien du contrat envoyé ne fonctionnera plus.
             </div>
             <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 18 }}>
               {btn("Garder", P.back, () => setConfirmCancel(null))}
@@ -369,7 +369,7 @@ function NewContract({ session, client: fixedClient, onClose, onDone }: {
       return;
     }
     if (mode === "onsite" && typeof navigator !== "undefined" && !navigator.onLine) {
-      setErr("Signature sur place : connexion requise (la page de signature est servie par Odoo). Choisis l'envoi par e-mail pour l'envoyer au retour du réseau.");
+      setErr("Contrat sur place : connexion requise (la page du contrat est servie par Odoo). Choisis l'envoi par e-mail pour l'envoyer au retour du réseau.");
       setSending(false); return;
     }
     const w = mode === "onsite" ? window.open("", "_blank") : null;
@@ -387,7 +387,7 @@ function NewContract({ session, client: fixedClient, onClose, onDone }: {
           onDone(`Contrat ouvert pour signature sur place — ${signer.name}`);
         } catch (e) {
           w?.close();
-          onDone(e instanceof OnsiteUnavailable ? "Demande créée, mais la signature sur place demande le module wala_signature_flow dans Odoo." : `Demande créée, mais ouverture impossible : ${errMsg(e)}`);
+          onDone(e instanceof OnsiteUnavailable ? "Demande créée, mais le contrat sur place demande le module wala_signature_flow dans Odoo." : `Demande créée, mais ouverture impossible : ${errMsg(e)}`);
         }
       } else onDone(`Contrat envoyé à ${signer.email}`);
     } catch (e) { w?.close(); setErr(`Envoi impossible : ${errMsg(e)}`); }
@@ -428,7 +428,7 @@ function NewContract({ session, client: fixedClient, onClose, onDone }: {
               <div style={{ fontSize: 13, fontWeight: 800, color: C.textSec, marginBottom: 10 }}>Comment le client va-t-il signer ?</div>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(230px, 1fr))", gap: 12 }}>
                 {([
-                  { id: "email", d: P.mail, title: "Envoyer par e-mail", sub: signer.email ? `Lien de signature envoyé à ${signer.email}` : "Pas d'e-mail pour ce contact", off: !emailOk(signer.email) },
+                  { id: "email", d: P.mail, title: "Envoyer par e-mail", sub: signer.email ? `Lien du contrat envoyé à ${signer.email}` : "Pas d'e-mail pour ce contact", off: !emailOk(signer.email) },
                   { id: "onsite", d: P.tablet, title: "Signer maintenant, sur place", sub: onsiteOk === false ? "Nécessite le module wala_signature_flow dans Odoo" : "Le client signe sur cette tablette, sans e-mail", off: onsiteOk === false },
                 ] as const).map(o => {
                   const on = mode === o.id && !o.off;
@@ -543,7 +543,7 @@ function TemplatePicker({ templates, value, status, suggested, onPick }: { templ
           </span>
         </div>
       )}
-      {!templates.length && <div style={{ textAlign: "center", color: C.muted, padding: 24 }}>Aucun modèle de contrat dans Odoo Signature.</div>}
+      {!templates.length && <div style={{ textAlign: "center", color: C.muted, padding: 24 }}>Aucun modèle de contrat dans Odoo.</div>}
       {Array.from(groups.entries()).map(([h, ts]) => (
         <div key={h} style={{ marginBottom: 16 }}>
           <div style={{ fontSize: 11, fontWeight: 800, color: C.muted, textTransform: "uppercase", letterSpacing: ".06em", marginBottom: 8 }}>{h}</div>

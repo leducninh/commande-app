@@ -6,6 +6,16 @@ export interface ChangelogEntry { date: string; items: string[] }
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    date: "2026-12-23",
+    items: [
+      "Préparer le RDV / MEA : colonne « Moy. 4 mois » arrondie à l'unité (0,4 → 0 ; 0,5 → 1) ; retour des colonnes N-1 (quantités livrées l'an dernier) et N (depuis le 1er janvier) pour chaque produit.",
+      "BDC Excel : retour de la colonne N-1 (quantités livrées l'an dernier), avant la proposition commerciale.",
+      "Retour périmés : bouton « Annuler » retiré du bandeau d'échange d'une reprise en attente.",
+      "« Signatures » devient « Contrats » partout (bouton de l'accueil, écran Contrats, liste hors ligne, messages).",
+      "Check de la commande : la zone Montant (comparaison avec la moyenne des 12 derniers mois) est retirée.",
+    ],
+  },
+  {
     date: "2026-12-22",
     items: [
       "Check de la commande, Gratuités (demande de Sissi) : pourcentage = gratuités de la commande (prix d'achat) ÷ quota de gratuités du mois du client ; en vert jusqu'à 2 % du quota du mois, en orange au-delà de 2 % quand le budget cumulé est dépassé. Nouvelles lignes « Gratuités des offres = … € » et « PLV offertes : … · coût … € » (les PLV offertes comptent bien dans les gratuités).",

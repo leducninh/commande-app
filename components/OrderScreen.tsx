@@ -1834,7 +1834,7 @@ export default function OrderScreen({ session, onBack, onToast, desktop }: Props
         {step === "client" && (
           <button onClick={() => setSignScreen({})}
             style={{ display: "flex", alignItems: "center", gap: 6, height: 36, padding: "0 14px", borderRadius: 10, background: C.bg, border: `1px solid ${C.border}`, cursor: "pointer", fontFamily: "inherit", fontSize: 13, fontWeight: 600, color: C.textSec }}>
-            <Icon name="sign" size={15} /> Signatures
+            <Icon name="sign" size={15} /> Contrats
           </button>
         )}
         {/* Documents utiles (Supports de Cycle…), déposés dans Odoo (module wala_flow_documents) */}

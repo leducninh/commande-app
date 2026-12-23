@@ -26,7 +26,7 @@ export const OFFLINE_ITEMS: { id: string; label: string; on: boolean }[] = [
   { id: "Documents", label: "Documents", on: true },
   { id: "Commandes portail", label: "Commandes portail", on: true },
   { id: "Messages", label: "Messages", on: true },
-  { id: "Signatures", label: "Signatures", on: true },
+  { id: "Signatures", label: "Contrats", on: true },
   { id: "Rapport périmés", label: "Rapport périmés", on: true },
   { id: "Préparation des prochains RDV", label: "Préparation des RDV des 14 prochains jours", on: true },
   { id: "Historique de mes clients", label: "Historique de mes clients (Très long)", on: false },

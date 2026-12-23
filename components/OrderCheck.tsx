@@ -1,6 +1,5 @@
 "use client";
 // Contrôle de cohérence avant validation (bouton « Check » du panier) :
-//   • montant comparé aux commandes des 12 derniers mois du client ;
 //   • gratuités : valeur et part de la commande, coût des PLV, gratuités des offres,
 //     budget cumulé du client (module Odoo « Suivi des budgets gratuités ») ;
 //   • ruptures et franco de port.
@@ -34,25 +33,6 @@ interface Props {
 
 export default function OrderCheck({ session, client, netTotal, gifts, editOrderId, ruptures, shippingFee, onClose: onCloseProp, onConfirm, confirmLabel }: Props) {
   const [closing, onClose] = useExit(onCloseProp);   // fermeture animée
-  const [hist, setHist] = useState<{ avg: number; count: number; last?: { name: string; amount: number; date: string } } | null>(null);
-  const [histError, setHistError] = useState(false);
-
-  useEffect(() => {
-    (async () => {
-      try {
-        const since = new Date(); since.setFullYear(since.getFullYear() - 1);
-        const rows = await odoo.searchRead(session, "sale.order",
-          [["partner_id", "child_of", client.id], ["state", "in", ["sale", "done"]], ["date_order", ">=", since.toISOString().slice(0, 10)], ["amount_untaxed", ">", 0]],
-          ["name", "amount_untaxed", "date_order"], 200, "date_order desc");
-        const avg = rows.length ? rows.reduce((s: number, r: any) => s + (r.amount_untaxed || 0), 0) / rows.length : 0;
-        setHist({ avg, count: rows.length, last: rows[0] ? { name: rows[0].name, amount: rows[0].amount_untaxed, date: String(rows[0].date_order).slice(0, 10) } : undefined });
-      } catch { setHistError(true); }
-    })();
-  }, [session, client.id]);
-
-  const ratio = hist && hist.avg > 0 ? netTotal / hist.avg : null;
-  const amountTone = ratio == null ? "muted" : ratio < 0.5 || ratio > 2 ? "orange" : "green";
-
   // Gratuités : contenu figé à l'ouverture (le panier ne bouge pas derrière la fenêtre).
   const g = giftSummary(gifts);
   const [budget, setBudget] = useState<GiftBudgetState>("loading");
@@ -102,17 +82,6 @@ export default function OrderCheck({ session, client, netTotal, gifts, editOrder
           <div style={{ fontSize: 16, fontWeight: 800, color: C.text }}>Check de la commande</div>
           <button onClick={onClose} style={{ background: "none", border: "none", fontSize: 16, color: C.muted, cursor: "pointer" }}>✕</button>
         </div>
-
-        <Row tone={amountTone} title="Montant">
-          Cette commande : <strong>{eur(netTotal)} HT</strong><br />
-          {histError ? "Historique indisponible (hors ligne ?)"
-            : !hist ? "Chargement de l'historique…"
-            : hist.count === 0 ? "Aucune commande confirmée sur les 12 derniers mois."
-            : <>Moyenne sur 12 mois : <strong>{eur(hist.avg)} HT</strong> ({hist.count} commande{hist.count > 1 ? "s" : ""})
-                {ratio != null && <> · {ratio >= 1 ? "+" : "−"}{Math.abs(Math.round((ratio - 1) * 100))} %</>}
-                {hist.last && <><br />Dernière : {hist.last.name} · {eur(hist.last.amount)} · {hist.last.date.split("-").reverse().join("/")}</>}
-                {amountTone === "orange" && <><br /><strong style={{ color: C.orange }}>Écart important avec l'habitude du client.</strong></>}</>}
-        </Row>
 
         {/* Gratuités : rouge au lieu d'orange (22/12/2026) */}
         <Row tone={giftTone(g.count, pct, budget) === "orange" ? "red" : giftTone(g.count, pct, budget)} title="Gratuités">

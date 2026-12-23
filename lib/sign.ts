@@ -116,7 +116,7 @@ export async function createRequest(session: odoo.OdooSession, t: SignTemplate, 
   const me = await myPartnerId(session);
   const reference = `${t.name} - ${clientName}`;
   const vals: any = {
-    template_id: t.id, reference, subject: `Signature requise : ${t.name}`,
+    template_id: t.id, reference, subject: `Contrat à signer : ${t.name}`,
     request_item_ids: [[0, 0, { partner_id: signer.id, role_id: t.roleId }]],
   };
   if (me && me !== signer.id) vals.cc_partner_ids = [[6, 0, [me]]];
@@ -131,7 +131,7 @@ export class OnsiteUnavailable extends Error {}
 export async function onsiteUrl(session: odoo.OdooSession, requestId: number): Promise<string> {
   try {
     const r: any = await odoo.callMethod(session, "wala.signature.flow", "flow_sign_onsite_url", [requestId]);
-    if (!r?.url) throw new Error("Lien de signature introuvable");
+    if (!r?.url) throw new Error("Lien du contrat introuvable");
     return `${odooBase(session)}${r.url}`;
   } catch (e: any) {
     if (odoo.isNetworkError(e)) throw e;

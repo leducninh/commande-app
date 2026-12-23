@@ -304,6 +304,8 @@ export default function RdvPrepModal({ session, client, onClose: onCloseProp, on
                                 <th style={{ textAlign: "left", padding: "4px 6px" }}>Produit</th>
                                 <th style={{ padding: "4px 6px" }}>PU HT</th>
                                 <th style={{ padding: "4px 6px" }}>PU remisé MEA</th>
+                                <th style={{ padding: "4px 6px" }} title="Livré sur toute l'année précédente (mouvements de stock terminés, retours déduits, hors gratuités)">N-1</th>
+                                <th style={{ padding: "4px 6px" }} title="Livré depuis le 1er janvier (mouvements de stock terminés, retours déduits, hors gratuités)">N</th>
                                 <th style={{ padding: "4px 6px" }} title="Base de la proposition : livré sur les 24 derniers mois ÷ 6 (moyenne sur 4 mois)">Moy. 4 mois</th>
                                 <th style={{ padding: "4px 6px", textAlign: "center" }}>Proposition</th>
                               </tr>
@@ -324,7 +326,10 @@ export default function RdvPrepModal({ session, client, onClose: onCloseProp, on
                                       {eur2(p.price * (1 - (p.meaPct || 0) / 100))}
                                       {p.meaPct > 0 && <div style={{ fontSize: 10, fontWeight: 700, color: C.orange }}>−{q(p.meaPct)} %</div>}
                                     </td>
-                                    <td style={{ padding: "6px", textAlign: "right", fontWeight: 700, color: p.base4 ? C.tealDark : C.muted }}>{q(p.base4)}</td>
+                                    <td style={{ padding: "6px", textAlign: "right", fontWeight: 700, color: p.n1 ? C.text : C.muted }}>{q(p.n1)}</td>
+                                    <td style={{ padding: "6px", textAlign: "right", fontWeight: 700, color: p.n ? C.text : C.muted }}>{q(p.n)}</td>
+                                    {/* Moyenne 4 mois arrondie à l'unité (0,4 → 0 ; 0,5 → 1) */}
+                                    <td style={{ padding: "6px", textAlign: "right", fontWeight: 700, color: Math.round(p.base4) ? C.tealDark : C.muted }}>{Math.round(p.base4)}</td>
                                     <td style={{ padding: "6px" }}>
                                       <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 4 }}>
                                         <button onClick={() => setQty(pc, p.product.id, v - 1 < min ? 0 : v - 1)} style={stepBtn(C.redSoft, C.red)}>−</button>

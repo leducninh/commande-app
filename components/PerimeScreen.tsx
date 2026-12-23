@@ -699,10 +699,6 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
             <div style={{ flex: 1, fontSize: 12.5, color: C.textSec, lineHeight: 1.45 }}>
               Échange de la reprise <strong>{completing.name}</strong> — {fmt(completing.value)} à échanger. Ajoute les produits ci-dessous.
             </div>
-            <button onClick={() => { setCompleting(null); setExchanges([]); setMode("return"); }}
-              style={{ height: 32, padding: "0 12px", borderRadius: 9, border: `1px solid ${C.border}`, background: C.white, color: C.textSec, fontSize: 12, fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}>
-              Annuler
-            </button>
           </div>
         )}
 
