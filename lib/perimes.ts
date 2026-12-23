@@ -69,6 +69,11 @@ export const BAREME_BY_STATUT: Record<string, Bareme> = {
   anthyllide:         { taux: 0.7, rsf: 0.275 },
   prunelier:          { taux: 0.7, rsf: 0.295 },
   rose:               { taux: 0.8, rsf: 0.325 },
+  // Autres orthographes vues dans la liste des décotes du 23/12/2026
+  // (Rose 20 %, Prunelier 30 %, Calendula 50 %, Bourrache 50 %, Anthyllide 30 %,
+  // Ambassadeur 20 %, Compagnon 30 %, Challenger 50 % — décote = 1 − taux).
+  anthillide:         { taux: 0.7, rsf: 0.275 },
+  campagnon:          { taux: 0.7, rsf: 0.13 },
 };
 
 // Statut inconnu → aucune reprise plutôt qu'un taux par défaut inventé. Une
