@@ -69,7 +69,7 @@ export default function ClientNoteModal({ session, client, onClose: onCloseProp,
     };
     window.addEventListener("pointermove", move); window.addEventListener("pointerup", up); window.addEventListener("pointercancel", up);
   };
-  // Fenêtre agrandie ou redimensionnée : historique et saisie se partagent la hauteur,
+  // Fenêtre agrandie ou redimensionnée : historique (3/4) et saisie (1/4) se partagent la hauteur,
   // la barre G / Surligner reste toujours visible.
   const tall = big || !!size;
   const [saving, setSaving] = useState(false);
@@ -238,7 +238,7 @@ export default function ClientNoteModal({ session, client, onClose: onCloseProp,
           {loadingHistory ? (
             <div style={{ fontSize: 12, color: C.muted, padding: "8px 0" }}>Chargement de l'historique…</div>
           ) : pastNotes ? (
-            <div style={{ marginBottom: tall ? 12 : 16, ...(tall ? { flex: "1 1 0", minHeight: 80, display: "flex", flexDirection: "column" as const } : {}) }}>
+            <div style={{ marginBottom: tall ? 12 : 16, ...(tall ? { flex: "3 1 0", minHeight: 80, display: "flex", flexDirection: "column" as const } : {}) }}>
               <div style={{ fontSize: 11, fontWeight: 700, color: C.muted, textTransform: "uppercase" as const, letterSpacing: "0.05em", marginBottom: 8, flexShrink: 0 }}>Notes DC</div>
               <div style={{ background: C.bg, borderRadius: 10, padding: "10px 12px", ...(tall ? { flex: 1, minHeight: 0 } : { maxHeight: 110 }), overflowY: "auto" as const, fontSize: big ? 13.5 : 12.5, color: C.textSec, lineHeight: 1.5 }}>
                 <SafeHtml html={pastNotes} />

@@ -8,7 +8,7 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     date: "2026-12-23",
     items: [
-      "Note client agrandie ou redimensionnée : l'historique et la zone de saisie se partagent la hauteur de la fenêtre, les boutons G et Surligner restent toujours visibles.",
+      "Note client agrandie ou redimensionnée : l'historique prend les 3/4 de la hauteur et la zone de saisie 1/4 (hauteur de la saisie divisée par 2), les boutons G et Surligner restent toujours visibles.",
       "Note client : la taille de la fenêtre se règle à la main en tirant un des 4 coins (souris ou doigt) ; elle reste centrée et la taille est retenue sur l'appareil. Le bouton en haut à droite remet la taille normale.",
       "Note client : bouton « Agrandir » en haut à droite de la fenêtre — plus large et plus haute, avec un historique et une zone de saisie plus grands ; le même bouton la réduit. Le choix est retenu sur l'appareil.",
       "Préparer le RDV / MEA : nouveau calcul de la « Moy. 4 mois » = quantités livrées sur les 12 derniers mois ÷ 3 (au lieu des 24 derniers mois ÷ 6) ; les propositions, la variante conseillée et le message sous l'offre suivent ce calcul.",
