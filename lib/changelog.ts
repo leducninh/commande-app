@@ -8,6 +8,7 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     date: "2026-12-23",
     items: [
+      "Préparer le RDV / MEA : nouveau calcul de la « Moy. 4 mois » = quantités livrées sur les 12 derniers mois ÷ 3 (au lieu des 24 derniers mois ÷ 6) ; les propositions, la variante conseillée et le message sous l'offre suivent ce calcul.",
       "Préparer le RDV / MEA : colonne « Moy. 4 mois » arrondie à l'unité (0,4 → 0 ; 0,5 → 1) ; retour des colonnes N-1 (quantités livrées l'an dernier) et N (depuis le 1er janvier) pour chaque produit.",
       "BDC Excel : retour de la colonne N-1 (quantités livrées l'an dernier), avant la proposition commerciale.",
       "Retour périmés : bouton « Annuler » retiré du bandeau d'échange d'une reprise en attente.",

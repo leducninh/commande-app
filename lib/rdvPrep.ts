@@ -21,7 +21,7 @@ export interface PrepProduct {
   ppc: number;            // prix public conseillé TTC (0 si inconnu)
   templateQty: number;    // quantité du modèle (variante conseillée)
   n1: number;             // achats N-1 (année civile précédente)
-  base4: number;          // base de calcul : achats des 24 derniers mois ÷ 6 (moyenne sur 4 mois)
+  base4: number;          // base de calcul : achats des 12 derniers mois ÷ 3 (moyenne sur 4 mois)
   n: number;              // achats depuis le 1er janvier
   proposal: number;       // proposition commerciale
 }
@@ -219,7 +219,7 @@ export function campaignBase(ctx: TemplateCtx, c: MeaCampaign): CampaignBase {
 // Proposition pour UNE variante (modèle de devis) : ses produits de vente,
 // quantités réparties selon le mix d'achats N-1 du client, et ses unités
 // gratuites (produits de vente remisés à 100 %).
-// ref : quantités servant au calcul (achats des 24 derniers mois, ÷ 6 = 4 mois).
+// ref : quantités servant au calcul (achats des 12 derniers mois, ÷ 3 = 4 mois).
 function proposeFor(base: CampaignBase, chosen: PrepVariant, n1Map: Map<number, { qty: number }>, nMap: Map<number, { qty: number }>, y: number, auto: boolean, ref?: Map<number, { qty: number }>): PrepOption {
   const { tpls, linesOf, isKit, pMap } = base;
   const tpl = tpls.find(tp => tp.id === chosen.id);
@@ -257,7 +257,7 @@ function proposeFor(base: CampaignBase, chosen: PrepVariant, n1Map: Map<number, 
       product: p, code: String(p.default_code || code), name: name.replace(/\u200b/g, ""), ean: String(p.barcode || ""),
       price: Number(p.lst_price) || 0, meaPct: pctBy.get(pid) || 0, ppc: ppcOf(p), templateQty: qtyBy.get(pid) || 0,
       n1: n1Map.get(pid)?.qty || 0, n: nMap.get(pid)?.qty || 0, proposal: 0,
-      base4: ref ? Math.round(((ref.get(pid)?.qty || 0) / 6) * 10) / 10 : n1Map.get(pid)?.qty || 0,
+      base4: ref ? Math.round(((ref.get(pid)?.qty || 0) / 3) * 10) / 10 : n1Map.get(pid)?.qty || 0,
     };
   });
   const free: PrepFree[] = freeOrder.map(pid => {
@@ -269,8 +269,8 @@ function proposeFor(base: CampaignBase, chosen: PrepVariant, n1Map: Map<number, 
     const e = extraBy.get(pid)!;
     return { product: p, code: String(p.default_code || code), name: name.replace(/\u200b/g, ""), ean: String(p.barcode || ""), qty: e.qty, price: Number(p.lst_price) || 0, free: e.free };
   }).filter(e => e.qty > 0);
-  // Base de calcul : moyenne sur 4 mois (24 derniers mois ÷ 6) — retours DC du 21/12/2026.
-  const basis = ref ? "sa moyenne sur 4 mois (achats des 24 derniers mois ÷ 6)" : `ses achats ${y - 1}`;
+  // Base de calcul : moyenne sur 4 mois (12 derniers mois ÷ 3) — retours DC du 23/12/2026.
+  const basis = ref ? "sa moyenne sur 4 mois (achats des 12 derniers mois ÷ 3)" : `ses achats ${y - 1}`;
   const n1Total = products.reduce((s, x) => s + x.base4, 0);
   // Nom de la variante = ce qui suit le dernier « - » (sans « - » : nom entier ;
   // avant, la recherche ratée coupait les 2 premières lettres : « fre découverte… »).
@@ -282,16 +282,16 @@ function proposeFor(base: CampaignBase, chosen: PrepVariant, n1Map: Map<number, 
     let diff = chosen.total - products.reduce((s, x) => s + x.proposal, 0);
     const byN1 = [...products].sort((a, b) => b.base4 - a.base4);
     for (let i = 0; diff > 0 && i < 200; i++) { const x = byN1[i % byN1.length]; const st = saleStep(x.product); x.proposal += st; diff -= st; }
-    reason = `${single ? "Offre" : auto ? "Variante conseillée" : "Variante"} « ${vName} » (${chosen.total} u.)${auto && !single ? ` : ${ref ? "en moyenne, le client achète" : "le client a acheté"} ${Math.round(n1Total)} u. de ces produits ${ref ? "sur 4 mois (24 derniers mois ÷ 6)" : `en ${y - 1} (année complète)`} — c'est le plus grand palier atteint` : ""}. Quantités réparties selon ${basis}.`;
+    reason = `${single ? "Offre" : auto ? "Variante conseillée" : "Variante"} « ${vName} » (${chosen.total} u.)${auto && !single ? ` : ${ref ? "en moyenne, le client achète" : "le client a acheté"} ${Math.round(n1Total)} u. de ces produits ${ref ? "sur 4 mois (12 derniers mois ÷ 3)" : `en ${y - 1} (année complète)`} — c'est le plus grand palier atteint` : ""}. Quantités réparties selon ${basis}.`;
   } else if (chosen.total > 0 && products.some(x => x.templateQty > 0)) {
     products.forEach(x => { x.proposal = x.templateQty; });
-    reason = `${single ? "Offre" : "Variante"} « ${vName} » (${chosen.total} u.) : pas d'achat de ces produits ${ref ? "sur les 24 derniers mois" : `en ${y - 1}`}, quantités du modèle.`;
+    reason = `${single ? "Offre" : "Variante"} « ${vName} » (${chosen.total} u.) : pas d'achat de ces produits ${ref ? "sur les 12 derniers mois" : `en ${y - 1}`}, quantités du modèle.`;
   } else if (chosen.total > 0 && products.length) {
     // Pas d'achat N-1 et modèle sans quantités : palier réparti à parts égales.
     products.forEach(x => { x.proposal = Math.floor(chosen.total / products.length / saleStep(x.product)) * saleStep(x.product); });
     let diff = chosen.total - products.reduce((s, x) => s + x.proposal, 0);
     for (let i = 0; diff > 0 && i < 200; i++) { const x = products[i % products.length]; const st = saleStep(x.product); x.proposal += st; diff -= st; }
-    reason = `${single ? "Offre" : "Variante"} « ${vName} » (${chosen.total} u.) : pas d'achat de ces produits ${ref ? "sur les 24 derniers mois" : `en ${y - 1}`}, palier réparti à parts égales.`;
+    reason = `${single ? "Offre" : "Variante"} « ${vName} » (${chosen.total} u.) : pas d'achat de ces produits ${ref ? "sur les 12 derniers mois" : `en ${y - 1}`}, palier réparti à parts égales.`;
   } else {
     products.forEach(x => { x.proposal = x.templateQty || snap(x.product, x.base4); });
     reason = single ? `Quantités libres (pas de palier dans l'offre) : proposition d'après ${basis}.` : `Variante « ${vName} » : quantités libres, d'après ${basis}.`;
@@ -303,8 +303,8 @@ function proposeFor(base: CampaignBase, chosen: PrepVariant, n1Map: Map<number, 
 // Variante conseillée : la plus grande atteinte par les achats N-1 du client
 // sur ses produits (sinon la plus petite). Une proposition par variante.
 export function propose(base: CampaignBase, n1Map: Map<number, { qty: number }>, nMap: Map<number, { qty: number }>, y: number, ref?: Map<number, { qty: number }>) {
-  // Palier atteint : comparé à la moyenne sur 4 mois (24 derniers mois ÷ 6).
-  const qtyOf = (pid: number) => ref ? (ref.get(pid)?.qty || 0) / 6 : n1Map.get(pid)?.qty || 0;
+  // Palier atteint : comparé à la moyenne sur 4 mois (12 derniers mois ÷ 3).
+  const qtyOf = (pid: number) => ref ? (ref.get(pid)?.qty || 0) / 3 : n1Map.get(pid)?.qty || 0;
   const n1Of = (v: PrepVariant) => {
     const tpl = base.tpls.find(tp => tp.id === v.id); if (!tpl) return 0;
     const pids = new Set(base.linesOf(tpl).filter(l => !base.isKit(l) && isSaleProduct(base.pMap.get(m2oId(l.product_id)!))).map(l => m2oId(l.product_id)!));
@@ -407,9 +407,9 @@ export async function loadBatchBdc(session: odoo.OdooSession, campaign: MeaCampa
   const pids = base.prodLines.map(p => p.id);
   const ids = clients.map(c => c.id);
   const byClient = new Map<number, { n1: Map<number, { qty: number }>; n: Map<number, { qty: number }>; r24: Map<number, { qty: number }> }>();
-  const from24 = ymd(monthsAgo(24));
+  const from24 = ymd(monthsAgo(12));
   if (pids.length && ids.length) {
-    // Livraisons (moins retours, sans gratuités) sur les 24 derniers mois (et
+    // Livraisons (moins retours, sans gratuités) sur les 12 derniers mois (et
     // depuis le 1er janvier N-1 pour la colonne N-1), par société.
     const from = from24 < `${y - 1}-01-01` ? from24 : `${y - 1}-01-01`;
     const rows = await deliveredMoves(session, [["picking_id.partner_id.commercial_partner_id", "in", ids]], from, ymd(new Date()), pids);
@@ -495,8 +495,8 @@ export async function loadRdvPrep(session: odoo.OdooSession, client: any): Promi
   const [n1Map, nMap, r24Map] = productIds.length ? await Promise.all([
     qtyByProduct(session, family, `${y - 1}-01-01`, `${y - 1}-12-31`, productIds),
     qtyByProduct(session, family, `${y}-01-01`, todayN, productIds),
-    // Base de calcul des propositions : 24 derniers mois (÷ 6 = moyenne sur 4 mois).
-    qtyByProduct(session, family, ymd(monthsAgo(24)), todayN, productIds),
+    // Base de calcul des propositions : 12 derniers mois (÷ 3 = moyenne sur 4 mois).
+    qtyByProduct(session, family, ymd(monthsAgo(12)), todayN, productIds),
   ]) : [new Map(), new Map(), new Map()];
 
   // Variantes réservées à l'autre type de client (« Essentiel RETAIL » pour un

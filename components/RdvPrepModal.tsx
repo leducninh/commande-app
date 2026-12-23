@@ -306,7 +306,7 @@ export default function RdvPrepModal({ session, client, onClose: onCloseProp, on
                                 <th style={{ padding: "4px 6px" }}>PU remisé MEA</th>
                                 <th style={{ padding: "4px 6px" }} title="Livré sur toute l'année précédente (mouvements de stock terminés, retours déduits, hors gratuités)">N-1</th>
                                 <th style={{ padding: "4px 6px" }} title="Livré depuis le 1er janvier (mouvements de stock terminés, retours déduits, hors gratuités)">N</th>
-                                <th style={{ padding: "4px 6px" }} title="Base de la proposition : livré sur les 24 derniers mois ÷ 6 (moyenne sur 4 mois)">Moy. 4 mois</th>
+                                <th style={{ padding: "4px 6px" }} title="Base de la proposition : livré sur les 12 derniers mois ÷ 3 (moyenne sur 4 mois)">Moy. 4 mois</th>
                                 <th style={{ padding: "4px 6px", textAlign: "center" }}>Proposition</th>
                               </tr>
                             </thead>
