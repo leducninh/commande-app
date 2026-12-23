@@ -8,6 +8,7 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     date: "2026-12-23",
     items: [
+      "Note client : bouton « Agrandir » en haut à droite de la fenêtre — plus large et plus haute, avec un historique et une zone de saisie plus grands ; le même bouton la réduit. Le choix est retenu sur l'appareil.",
       "Préparer le RDV / MEA : nouveau calcul de la « Moy. 4 mois » = quantités livrées sur les 12 derniers mois ÷ 3 (au lieu des 24 derniers mois ÷ 6) ; les propositions, la variante conseillée et le message sous l'offre suivent ce calcul.",
       "Préparer le RDV / MEA : colonne « Moy. 4 mois » arrondie à l'unité (0,4 → 0 ; 0,5 → 1) ; retour des colonnes N-1 (quantités livrées l'an dernier) et N (depuis le 1er janvier) pour chaque produit.",
       "BDC Excel : la remise client (case E5) n'est plus arrondie (17,5 % s'affiche 17,5 %) et elle est alignée à gauche.",

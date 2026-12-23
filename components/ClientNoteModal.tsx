@@ -37,6 +37,9 @@ interface Props {
 export default function ClientNoteModal({ session, client, onClose: onCloseProp, onToast, autoRecord }: Props) {
   const [closing, onClose] = useExit(onCloseProp);   // fermeture animée
   const [text, setText] = useState("");
+  // Fenêtre agrandie (bouton en haut à droite) ; le choix est retenu sur l'appareil.
+  const [big, setBig] = useState(() => { try { return localStorage.getItem("flow_note_big") === "1"; } catch { return false; } });
+  const toggleBig = () => setBig(b => { try { localStorage.setItem("flow_note_big", b ? "0" : "1"); } catch { /* */ } return !b; });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [pastNotes, setPastNotes] = useState("");   // contenu actuel des Notes DC (HTML)
@@ -171,7 +174,7 @@ export default function ClientNoteModal({ session, client, onClose: onCloseProp,
   return (
     <div className={closing ? "ov closing" : "ov"} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.4)", zIndex: 200, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }} onClick={onClose}>
       <div onClick={e => e.stopPropagation()}
-        style={{ width: "100%", maxWidth: 460, maxHeight: "85vh", display: "flex", flexDirection: "column" as const, background: C.white, borderRadius: 20, boxShadow: C.shadowXl, fontFamily: "'DM Sans', sans-serif", overflow: "hidden" }}>
+        style={{ width: "100%", maxWidth: big ? 980 : 460, maxHeight: big ? "94vh" : "85vh", height: big ? "94vh" : undefined, transition: "max-width .2s ease", display: "flex", flexDirection: "column" as const, background: C.white, borderRadius: 20, boxShadow: C.shadowXl, fontFamily: "'DM Sans', sans-serif", overflow: "hidden" }}>
 
         <div style={{ padding: "22px 24px 16px", flexShrink: 0 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 4 }}>
@@ -184,6 +187,15 @@ export default function ClientNoteModal({ session, client, onClose: onCloseProp,
               <div style={{ fontSize: 16, fontWeight: 800, color: C.text }}>Note client</div>
               <div style={{ fontSize: 12, color: C.muted }}>{client?.name}</div>
             </div>
+            <span style={{ flex: 1 }} />
+            <button type="button" onClick={toggleBig} title={big ? "Réduire la fenêtre" : "Agrandir la fenêtre"} aria-label={big ? "Réduire la fenêtre" : "Agrandir la fenêtre"}
+              style={{ width: 34, height: 34, borderRadius: 10, border: `1px solid ${C.border}`, background: C.white, color: C.textSec, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                {big
+                  ? <><path d="M4 14h6v6" /><path d="M20 10h-6V4" /><path d="M14 10l7-7" /><path d="M3 21l7-7" /></>
+                  : <><path d="M15 3h6v6" /><path d="M9 21H3v-6" /><path d="M21 3l-7 7" /><path d="M3 21l7-7" /></>}
+              </svg>
+            </button>
           </div>
         </div>
 
@@ -194,7 +206,7 @@ export default function ClientNoteModal({ session, client, onClose: onCloseProp,
           ) : pastNotes ? (
             <div style={{ marginBottom: 16 }}>
               <div style={{ fontSize: 11, fontWeight: 700, color: C.muted, textTransform: "uppercase" as const, letterSpacing: "0.05em", marginBottom: 8 }}>Notes DC</div>
-              <div style={{ background: C.bg, borderRadius: 10, padding: "10px 12px", maxHeight: 110, overflowY: "auto" as const, fontSize: 12.5, color: C.textSec, lineHeight: 1.5 }}>
+              <div style={{ background: C.bg, borderRadius: 10, padding: "10px 12px", maxHeight: big ? "38vh" : 110, overflowY: "auto" as const, fontSize: big ? 13.5 : 12.5, color: C.textSec, lineHeight: 1.5 }}>
                 <SafeHtml html={pastNotes} />
               </div>
             </div>
@@ -212,7 +224,7 @@ export default function ClientNoteModal({ session, client, onClose: onCloseProp,
               value={text}
               onChange={e => setText(e.target.value)}
               placeholder="Compte rendu de visite, informations utiles sur ce client…"
-              rows={3}
+              rows={big ? 12 : 3}
               style={{ width: "100%", boxSizing: "border-box" as const, padding: "12px 14px", paddingRight: speechSupported ? 48 : 14, border: `1.5px solid ${recording ? C.teal : C.border}`, borderRadius: 12, fontSize: 14, fontFamily: "inherit", color: C.text, outline: "none", resize: "vertical" as const }}
             />
             {speechSupported && (
