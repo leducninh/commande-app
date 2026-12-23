@@ -220,7 +220,8 @@ export default function RdvPrepModal({ session, client, onClose: onCloseProp, on
               const st = STATUS[na ? "na" : pc.status];
               const isOpen = open === pc.campaign.key;
               // Prix remisé MEA (remise de l'offre), puis remise client.
-              const total = pc.products.reduce((s, p) => s + qtyOf(pc, p.product.id, p.proposal) * p.price * (1 - (p.meaPct || 0) / 100), 0) * (1 - data.discount / 100);
+              // Remise MEA + remise client additionnées (17 % + 15 % = 32 %), comme sur le BDC Excel.
+              const total = pc.products.reduce((s, p) => s + qtyOf(pc, p.product.id, p.proposal) * p.price * Math.max(0, 1 - ((p.meaPct || 0) + (data.discount || 0)) / 100), 0);
               const units = pc.products.reduce((s, p) => s + qtyOf(pc, p.product.id, p.proposal), 0);
               return (
                 <div key={pc.campaign.key} style={{ opacity: na ? 0.6 : 1, background: C.white, border: `1px solid ${C.border}`, borderLeft: `4px solid ${st.color}`, borderRadius: 14, overflow: "hidden" }}>

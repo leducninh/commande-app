@@ -106,7 +106,7 @@ export async function buildBdc(clients: BdcClient[], images?: BdcImages): Promis
 
     const head = ws.getRow(7);
     const pcts = Array.from(new Set(c.products.map(p => p.meaPct || 0)));
-    // Colonne F : PU avec remise MEA (de l'offre) et remise du client (son tarif, cellule E5).
+    // Colonne F : PU remisé = remise MEA (de l'offre) + remise du client (son tarif, cellule E5), additionnées.
     head.values = ["", "Code article", "Désignation", "Code EAN", "PU sans remise HT €", "PU remisé HT", "PPC TTC €", `N-1\n(${year - 1})`, "Proposition commerciale",
       "Date de livraison 1\n…… / …… / ……", "Date de livraison 2\n…… / …… / ……", "Total Remisé HT €"];
     head.height = 36;
@@ -122,10 +122,10 @@ export async function buildBdc(clients: BdcClient[], images?: BdcImages): Promis
     const first = r;
     for (const p of c.products) {
       const row = ws.getRow(r);
-      const meaPrice = Math.round(p.price * (1 - (p.meaPct || 0) / 100) * 100) / 100;
       row.values = ["", Number(p.code) || p.code, p.name, p.ean ? (Number(p.ean) || p.ean) : "", p.price, null, p.ppc || null, p.n1 || 0, p.proposal || 0, p.proposal || null, null];
-      // PU net = PU sans remise × (1 − remise MEA) × (1 − remise client E5) : formule, suit E et E5 si le DC les modifie.
-      ws.getCell(`F${r}`).value = { formula: `ROUND(ROUND(E${r}*(1-${(p.meaPct || 0) / 100}),2)*(1-$E$5),2)`, result: Math.round(meaPrice * (1 - cl.discount / 100) * 100) / 100 } as any;
+      // PU net = PU sans remise × (1 − (remise MEA + remise client E5)) : les remises S'ADDITIONNENT
+      // (17 % client + 15 % MEA = 32 %, 23/12/2026). Formule : suit E et E5 si le DC les modifie.
+      ws.getCell(`F${r}`).value = { formula: `ROUND(E${r}*MAX(0,1-(${(p.meaPct || 0) / 100}+$E$5)),2)`, result: Math.round(p.price * Math.max(0, 1 - ((p.meaPct || 0) + cl.discount) / 100) * 100) / 100 } as any;
       ws.getCell(`L${r}`).value = { formula: `(F${r}*J${r})+(F${r}*K${r})` } as any;
       for (const col of ["B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L"]) {
         const cell = ws.getCell(`${col}${r}`);
