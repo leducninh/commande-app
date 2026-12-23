@@ -208,7 +208,7 @@ export default function ClientNoteModal({ session, client, onClose: onCloseProp,
       <div ref={boxRef} onClick={e => e.stopPropagation()}
         style={{ position: "relative" as const, flexShrink: 0, ...(size
           ? { width: size.w, height: size.h, maxWidth: "calc(100vw - 16px)", maxHeight: "calc(100vh - 16px)" }
-          : { width: "100%", maxWidth: big ? 980 : 460, maxHeight: big ? "94vh" : "85vh", height: big ? "94vh" : undefined, transition: "max-width .2s ease" }), display: "flex", flexDirection: "column" as const, background: C.white, borderRadius: 20, boxShadow: C.shadowXl, fontFamily: "'DM Sans', sans-serif", overflow: "hidden" }}>
+          : { width: "100%", maxWidth: big ? 686 : 460, maxHeight: big ? "94vh" : "85vh", height: big ? "94vh" : undefined, transition: "max-width .2s ease" }), display: "flex", flexDirection: "column" as const, background: C.white, borderRadius: 20, boxShadow: C.shadowXl, fontFamily: "'DM Sans', sans-serif", overflow: "hidden" }}>
 
         <div style={{ padding: "22px 24px 16px", flexShrink: 0 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 4 }}>
