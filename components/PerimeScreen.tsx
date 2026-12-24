@@ -162,7 +162,7 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
   const [returns, setReturns] = useState<perimes.PerimeLine[]>([]);
   const [exchanges, setExchanges] = useState<perimes.ExchangeLine[]>([]);
   const [submitting, setSubmitting] = useState(false);
-  const [lastResult, setLastResult] = useState<{ orderName: string; pickingName: string | null; stockError: string; kind?: "order" | "refund" | "later" | "completed"; refundError?: string; refundPosted?: boolean; refundNotified?: string } | null>(null);
+  const [lastResult, setLastResult] = useState<{ orderName: string; pickingName: string | null; stockError: string; kind?: "order" | "refund" | "later" | "completed" | "saved"; refundError?: string; refundPosted?: boolean; refundNotified?: string } | null>(null);
   // Saisie de la dernière reprise : permet de relancer le seul transfert de rebut
   // s'il a échoué (submitReprise est idempotent, le BC n'est pas recréé).
   const [lastInput, setLastInput] = useState<perimes.RepriseInput | null>(null);
@@ -183,6 +183,11 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
   // Reprises enregistrées « échange plus tard » : en attente d'échange.
   const [pending, setPending] = useState<any[]>([]);
   const [showPending, setShowPending] = useState(false);
+  // Reprises « échanger plus tard » gardées sur cet appareil (pas dans Odoo).
+  const [saved, setSaved] = useState<perimes.SavedReprise[]>([]);
+  const [fromSaved, setFromSaved] = useState<string | null>(null);
+  const loadSaved = () => { perimes.listSavedReprises(session, client.id).then(setSaved).catch(() => setSaved([])); };
+  useEffect(() => { loadSaved(); setFromSaved(null); }, [client.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const loadPending = () => { perimes.pendingExchanges(session, client.id).then(setPending).catch(() => setPending([])); };
   useEffect(() => { loadPending(); }, [client.id]); // eslint-disable-line react-hooks/exhaustive-deps
   // Commandes à joindre au BC de reprise (même filtre que la saisie de commande :
@@ -291,7 +296,13 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
   const clientPriceOf = (p: any) => Math.round(
     applyPricelist(p.lst_price || 0, p.id, p.product_tmpl_id?.[0] || 0, priceItems as any, 1) * 100) / 100;
 
-  const deliveredHits = delivered ? perimes.filterDelivered(delivered, rq) : [];
+  // Reprenable : on retire aussi ce qui attend déjà dans une reprise gardée sur l'iPad.
+  const savedQty = new Map<number, number>();
+  for (const r of saved) if (r.id !== fromSaved) for (const l of r.returns) savedQty.set(l.product.id, (savedQty.get(l.product.id) || 0) + l.qty);
+  const deliveredHits = (delivered ? perimes.filterDelivered(delivered, rq) : []).map(h => {
+    const w = savedQty.get(h.product.id) || 0;
+    return w ? { ...h, returned: h.returned + w, deliveredQty: Math.max(0, h.deliveredQty - w) } : h;
+  });
 
   // Reprise : prix client actuel × (1 − décote), plafonné au reprenable.
   const addDelivered = (h: perimes.DeliveredProduct) => {
@@ -429,6 +440,16 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
     }
     if (how !== "exchange" && exchanges.length
       && !window.confirm(`Les ${exchanges.length} produit(s) d'échange saisis ne seront pas repris ${how === "refund" ? "(avoir à la place de l'échange)" : "(échange à faire plus tard)"}. Continuer ?`)) return;
+    if (how === "later") {
+      const id = fromSaved || `R${Date.now().toString(36)}`;
+      try {
+        await perimes.saveReprise(session, { id, clientId: client.id, clientName: client.name, createdAt: new Date().toISOString(), returns, value: returnsTotal });
+        setReturns([]); setExchanges([]); setFromSaved(null); loadSaved();
+        setLastResult({ orderName: "", pickingName: null, stockError: "", kind: "saved" });
+        onToast(`Reprise de ${fmt(returnsTotal)} enregistrée sur cet iPad — échange à faire plus tard`, "success");
+      } catch { onToast("Enregistrement impossible sur cet appareil", "error"); }
+      return;
+    }
     if (how === "refund" && !window.confirm(`Créer un avoir de ${fmt(returnsTotal)} HT pour ${client.name} ?\n\n${returnsTotal < perimes.REFUND_AUTO_LIMIT
       ? `Moins de ${perimes.REFUND_AUTO_LIMIT} € : il sera validé automatiquement dans Odoo.`
       : `${perimes.REFUND_AUTO_LIMIT} € ou plus : il restera en brouillon et un e-mail de demande de validation sera envoyé à Sissi.`}`)) return;
@@ -449,9 +470,10 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
       // Chemin UNIQUE, partagé avec le rejeu de la file hors ligne.
       const res = await perimes.submitReprise(session, input);
       setLastResult({ orderName: res.orderName, pickingName: res.pickingName, stockError: res.stockError,
-        kind: how === "refund" ? "refund" : how === "later" ? "later" : "order", refundError: res.refundError, refundPosted: res.refundPosted, refundNotified: res.refundNotified });
+        kind: how === "refund" ? "refund" : "order", refundError: res.refundError, refundPosted: res.refundPosted, refundNotified: res.refundNotified });
       setLastInput(input);
       setReturns([]); setExchanges([]);
+      if (fromSaved) { await perimes.deleteSavedReprise(session, fromSaved).catch(() => {}); setFromSaved(null); loadSaved(); }
       const doc = how === "refund" ? `Avoir ${res.orderName} ${res.refundPosted ? "(validé)" : res.refundNotified ? "(brouillon, envoyé à Sissi pour validation)" : "(brouillon)"}` : `BC ${res.orderName}`;
       onToast(res.pickingName ? `${doc} + transfert ${res.pickingName}` : `${doc} — transfert rebut en échec`,
         res.pickingName && !res.refundError ? "success" : "info");
@@ -464,6 +486,7 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
         try {
           await perimes.queueReprise(input);
           setReturns([]); setExchanges([]);
+          if (fromSaved) { await perimes.deleteSavedReprise(session, fromSaved).catch(() => {}); setFromSaved(null); loadSaved(); }
           setLastResult({ orderName: "en attente d'envoi", pickingName: null,
             stockError: "Hors ligne — la reprise partira automatiquement au retour du réseau." });
           onToast(joinIds.length ? "Hors ligne — reprise enregistrée (envoi auto), mais commandes NON jointes : à joindre dans Odoo" : "Hors ligne — reprise enregistrée, envoi automatique au retour du réseau", "info");
@@ -548,10 +571,10 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
             Rebut : <strong style={{ color: C.textSec }}>{locationLabel}</strong>
           </div>
         </div>
-        {pending.length > 0 && !completing && (
+        {pending.length + saved.length > 0 && !completing && (
           <button onClick={() => setShowPending(v => !v)}
             style={btn({ background: C.orangeSoft, border: `1.5px solid ${C.orange}55`, color: C.orange })}>
-            ⚠ {pending.length} échange{pending.length > 1 ? "s" : ""} en attente {showPending ? "▴" : "›"}
+            ⚠ {pending.length + saved.length} échange{pending.length + saved.length > 1 ? "s" : ""} en attente {showPending ? "▴" : "›"}
           </button>
         )}
         {recent.length > 0 && <button onClick={openHistory} style={btn()}>Historique des périmés ({recent.length})</button>}
@@ -560,8 +583,26 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
 
       <div style={{ padding: "0 20px", display: "flex", flexDirection: "column" as const, gap: 8 }}>
         {/* Échanges en attente (« échanger plus tard ») */}
-        {showPending && pending.length > 0 && !completing && (
+        {showPending && pending.length + saved.length > 0 && !completing && (
           <div style={{ background: C.orangeSoft, border: `1px solid ${C.orange}44`, borderRadius: 12, padding: "8px 12px" }}>
+            {saved.map(r => (
+              <div key={r.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "4px 0", fontSize: 12.5, color: C.textSec }}>
+                <span style={{ fontWeight: 800, color: C.orange }}>{new Date(r.createdAt).toLocaleDateString("fr-FR")}</span>
+                <span style={{ color: C.muted, fontSize: 11 }}>{r.returns.reduce((s, l) => s + l.qty, 0)} unité(s) · {r.returns.length} article(s) · sur cet iPad</span>
+                <span style={{ fontWeight: 700 }}>· reprise {fmt(r.value)}</span>
+                {fromSaved === r.id && <span style={{ fontSize: 11, fontWeight: 700, color: C.tealDark }}>· en cours</span>}
+                <button onClick={() => { setFromSaved(r.id); setReturns(r.returns); setExchanges([]); setShowPending(false); setRq(""); setQ(""); setResults([]); setLastResult(null); }}
+                  style={{ marginLeft: "auto", height: 32, padding: "0 12px", borderRadius: 9, border: "none", background: C.orange, color: "#fff", fontSize: 12, fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}>
+                  Faire l&apos;échange
+                </button>
+                <button title="Supprimer cette reprise en attente" onClick={async () => {
+                  if (!window.confirm(`Supprimer la reprise en attente du ${new Date(r.createdAt).toLocaleDateString("fr-FR")} (${fmt(r.value)}) ? Elle n'existe que sur cet iPad.`)) return;
+                  await perimes.deleteSavedReprise(session, r.id).catch(() => {});
+                  if (fromSaved === r.id) { setFromSaved(null); setReturns([]); }
+                  loadSaved();
+                }} style={{ background: "none", border: "none", cursor: "pointer", color: C.muted, fontSize: 15 }}>✕</button>
+              </div>
+            ))}
             {pending.map(o => (
               <div key={o.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "4px 0", fontSize: 12.5, color: C.textSec }}>
                 <OdooLink session={session} id={o.id} label={o.name} />
@@ -589,7 +630,8 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
         {lastResult && (
           <div style={{ background: C.greenSoft, border: `1px solid ${C.green}55`, borderRadius: 12, padding: "10px 14px" }}>
             <div style={{ fontSize: 13, fontWeight: 800, color: C.green, marginBottom: 3 }}>
-              {lastResult.kind === "refund" ? (lastResult.refundPosted ? `Avoir ${lastResult.orderName} créé et validé` : `Avoir ${lastResult.orderName} créé en brouillon`)
+              {lastResult.kind === "saved" ? "Reprise enregistrée — échange à faire plus tard"
+                : lastResult.kind === "refund" ? (lastResult.refundPosted ? `Avoir ${lastResult.orderName} créé et validé` : `Avoir ${lastResult.orderName} créé en brouillon`)
                 : lastResult.kind === "completed" ? `Échange ajouté au BC ${lastResult.orderName}`
                 : `BC ${lastResult.orderName} créé`}
             </div>
@@ -601,10 +643,11 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
                 : lastResult.kind === "later"
                 ? <>Reprise enregistrée, <strong>échange à faire</strong> : retrouve-la dans « échanges en attente » en haut de cet écran.</>
                 : lastResult.kind === "completed" ? null
+                : lastResult.kind === "saved" ? <>Gardée <strong>sur cet iPad</strong>, rien n&apos;est créé dans Odoo pour l&apos;instant. Retrouve-la dans « échanges en attente » en haut de cet écran : le BC et le transfert de rebut seront créés au moment de l&apos;échange (ou de l&apos;avoir).</>
                 : <>C&apos;est un <strong>devis</strong> sur {client.name}. Dans Odoo : Ventes → Devis, ou cherche la référence <strong>{lastResult.orderName}</strong>.</>}
             </div>
             {lastResult.refundError && <div style={{ fontSize: 11.5, color: C.orange, marginTop: 4 }}>Avoir : {lastResult.refundError}</div>}
-            {lastResult.kind === "completed" ? null : lastResult.pickingName ? (
+            {lastResult.kind === "completed" || lastResult.kind === "saved" ? null : lastResult.pickingName ? (
               <div style={{ fontSize: 11.5, color: C.textSec, marginTop: 4 }}>
                 Transfert de rebut <strong>{lastResult.pickingName}</strong> → {locationLabel}
                 {!lastResult.stockError ? " — validé"
@@ -633,7 +676,7 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
           {completing ? (
             <span style={{ fontSize: 18, fontWeight: 800, color: C.orange }}>Échange de la reprise {completing.name} <span style={{ fontSize: 12.5, fontWeight: 600, color: C.muted }}>— {fmt(completing.value)} à échanger</span></span>
           ) : <>
-            <span style={{ fontSize: 18, fontWeight: 800, color: C.tealDark }}>Nouvelle reprise périmés</span>
+            <span style={{ fontSize: 18, fontWeight: 800, color: C.tealDark }}>{fromSaved ? "Reprise en attente — échange" : "Nouvelle reprise périmés"}</span>
             <span style={{ fontSize: 12.5, color: C.muted }}>les produits repris à gauche, l&apos;échange à droite</span>
           </>}
           {completing && (

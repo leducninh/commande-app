@@ -647,6 +647,32 @@ export function filterDelivered(all: DeliveredProduct[], query: string): Deliver
   return [...code, ...name].slice(0, 60);
 }
 
+// ── « Enregistrer, échanger plus tard » : reprise gardée SUR L'APPAREIL ──────
+// (24/12/2026) Rien n'est créé dans Odoo — ni devis, ni transfert de rebut —
+// tant que l'échange (ou l'avoir) n'est pas fait. Propre à l'utilisateur connecté.
+export interface SavedReprise {
+  id: string;
+  clientId: number;
+  clientName: string;
+  createdAt: string;      // ISO
+  returns: PerimeLine[];
+  value: number;          // valeur reprise (décote appliquée)
+}
+const savedKey = (session: odoo.OdooSession) => `reprises-later-${session.uid}`;
+async function allSaved(session: odoo.OdooSession): Promise<SavedReprise[]> {
+  try { return (await db.kvGet<SavedReprise[]>(db.STORES.favorites, savedKey(session))) || []; } catch { return []; }
+}
+export async function listSavedReprises(session: odoo.OdooSession, clientId: number): Promise<SavedReprise[]> {
+  return (await allSaved(session)).filter(r => r.clientId === clientId);
+}
+export async function saveReprise(session: odoo.OdooSession, r: SavedReprise): Promise<void> {
+  const all = (await allSaved(session)).filter(x => x.id !== r.id);
+  await db.kvSet(db.STORES.favorites, savedKey(session), [r, ...all]);
+}
+export async function deleteSavedReprise(session: odoo.OdooSession, id: string): Promise<void> {
+  await db.kvSet(db.STORES.favorites, savedKey(session), (await allSaved(session)).filter(x => x.id !== id));
+}
+
 // Un lot saisi « ab-123 » doit retrouver « AB-123 ».
 export function normalizeLot(s: string): string {
   return String(s || "").trim().toUpperCase().replace(/\s+/g, "");
