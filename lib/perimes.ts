@@ -1530,6 +1530,14 @@ export async function pendingExchanges(session: odoo.OdooSession, clientId: numb
     ["id", "name", "date_order", "amount_total"], 0, "id desc");
 }
 
+// Retire une ancienne reprise de la liste « Échanges en attente » : on enlève
+// juste l'étiquette « Échange à faire », le BC reste tel quel dans Odoo (24/12/2026).
+export async function dismissPendingExchange(session: odoo.OdooSession, orderId: number): Promise<void> {
+  const tag = await laterTagId(session);
+  if (!tag) return;
+  await odoo.write(session, "sale.order", [orderId], { tag_ids: [[3, tag]] });
+}
+
 // Complète l'échange d'une reprise enregistrée plus tôt : ajoute les produits
 // d'échange au BC et le solde à 0 € (même règle que l'échange immédiat), puis
 // retire l'étiquette « Échange à faire ».

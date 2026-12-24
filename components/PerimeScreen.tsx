@@ -591,6 +591,11 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
                   style={{ marginLeft: "auto", height: 32, padding: "0 12px", borderRadius: 9, border: "none", background: C.orange, color: "#fff", fontSize: 12, fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}>
                   Faire l&apos;échange
                 </button>
+                <button title="Retirer de la liste (le BC reste dans Odoo)" onClick={async () => {
+                  if (!window.confirm(`Retirer ${o.name} de la liste des échanges en attente ? Le BC reste tel quel dans Odoo (seule l'étiquette « Échange à faire » est enlevée).`)) return;
+                  try { await perimes.dismissPendingExchange(session, o.id); setPending(p => p.filter(x => x.id !== o.id)); onToast(`${o.name} retiré des échanges en attente`, "success"); }
+                  catch (e: any) { onToast(odoo.isNetworkError(e) ? "Hors ligne : réessaie une fois connecté" : `Refus Odoo : ${e?.message || "erreur"}`, "error"); }
+                }} style={{ background: "none", border: "none", cursor: "pointer", color: C.muted, fontSize: 15 }}>✕</button>
               </div>
             ))}
           </div>
