@@ -34,6 +34,7 @@ export interface PerimeLine {
   lot?: string;
   lotId?: number;       // id du lot Odoo EXISTANT — à réutiliser, pas à recréer
   deliveredQty?: number; // quantité réellement livrée de ce lot à ce client
+  decotePct?: number;    // décote du barème (Statut client / réseau), ex. 20 — 24/12/2026
   paidGross?: number;    // prix unitaire de la ligne de la commande d'origine (avant remise)
   paidDiscount?: number; // remise de cette ligne, en %
 }
@@ -1194,7 +1195,9 @@ export function buildExchangeOrderPayload(opts: {
 // de la ligne peut être un peu plus forte (complément pour solder le BC à 0 €).
 export function repriseLineName(r: PerimeLine): string {
   const base = r.basePrice > 0 ? r.basePrice : r.unitPrice;
-  const pct = base > 0 ? Math.round((1 - r.unitPrice / base) * 10000) / 100 : 0;
+  // Décote du barème (Statut client) quand elle est connue — pas celle recalculée
+  // depuis le prix arrondi (20,05 % au lieu de 20 %).
+  const pct = r.decotePct != null ? r.decotePct : base > 0 ? Math.round((1 - r.unitPrice / base) * 10000) / 100 : 0;
   const d = Math.abs(pct - Math.round(pct)) < 0.05 ? String(Math.round(pct)) : pct.toFixed(2).replace(".", ",");
   return `Reprise périmé — ${r.product.name}`
     + (r.lot ? ` — lot ${r.lot}` : "")
@@ -1221,7 +1224,8 @@ const sumOf = (bs: Bal<any>[]) => r2(bs.reduce((s, b) => s + subtotal(b), 0));
 export function returnBals(returns: PerimeLine[]): Bal<PerimeLine>[] {
   return returns.map(r => {
     const price = r2(r.basePrice > 0 ? r.basePrice : r.unitPrice);
-    const discount = price > 0 ? r2(Math.min(100, Math.max(0, (1 - r.unitPrice / price) * 100))) : 0;
+    const discount = r.decotePct != null ? r.decotePct
+      : price > 0 ? r2(Math.min(100, Math.max(0, (1 - r.unitPrice / price) * 100))) : 0;
     return { line: r, qty: Math.abs(r.qty), price, discount };
   });
 }
@@ -1268,8 +1272,14 @@ export function balanceAdjustment(returns: PerimeLine[], exchanges: ExchangeLine
 }
 
 // Valeur totale des produits repris (positive).
+// Valeur d'une ligne reprise, calculée comme Odoo la comptera : prix × qté ×
+// (1 − décote du barème), arrondi au centime par ligne.
+export function returnLineValue(l: PerimeLine): number {
+  if (l.decotePct != null && l.basePrice > 0) return r2(Math.abs(l.qty) * l.basePrice * (1 - l.decotePct / 100));
+  return Math.abs(l.qty) * l.unitPrice;
+}
 export function returnsValue(lines: PerimeLine[]): number {
-  return lines.reduce((s, l) => s + Math.abs(l.qty) * l.unitPrice, 0);
+  return r2(lines.reduce((s, l) => s + returnLineValue(l), 0));
 }
 
 export function exchangesValue(lines: ExchangeLine[]): number {

@@ -281,10 +281,11 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
   const bareme = resolved.bareme;
   const statut = resolved.label;
   const decotePct = Math.round((1 - bareme.taux) * 100);
+  const decotePctExact = Math.round((1 - bareme.taux) * 10000) / 100;
   const sansReprise = bareme.taux === 0 && !completing;
   // Barème connu après coup (réseau lu dans Odoo) : on recalcule les lignes déjà saisies.
   useEffect(() => {
-    setReturns(prev => prev.map(r => ({ ...r, unitPrice: perimes.reprisePrice(r.basePrice, bareme, r.source) })));
+    setReturns(prev => prev.map(r => ({ ...r, unitPrice: perimes.reprisePrice(r.basePrice, bareme, r.source), decotePct: decotePctExact })));
   }, [bareme.taux, bareme.rsf]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Type de gratuité « périmés » retrouvé par son libellé — jamais codé en dur.
@@ -311,7 +312,7 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
     setReturns(prev => prev.some(l => l.product.id === h.product.id)
       ? prev.map(l => l.product.id === h.product.id ? { ...l, qty: Math.min(h.deliveredQty, l.qty + 1) } : l)
       : [{ product: h.product, qty: 1, basePrice: base, unitPrice: perimes.reprisePrice(base, bareme, "client"),
-          source: "client" as const, lot: "", deliveredQty: h.deliveredQty }, ...prev]);
+          source: "client" as const, lot: "", deliveredQty: h.deliveredQty, decotePct: decotePctExact }, ...prev]);
     setRq("");
   };
 
@@ -763,7 +764,7 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
                   <button onClick={() => setReturns(p => p.map((x, j) => j === i ? { ...x, qty: Math.max(1, x.qty - 1) } : x))} style={qtyBtn(C.red, C.redSoft)}>−</button>
                   <span style={{ minWidth: 24, textAlign: "center" as const, fontSize: 14, fontWeight: 800, color: C.text }}>{l.qty}</span>
                   <button onClick={() => setReturns(p => p.map((x, j) => j === i && !(typeof max === "number" && x.qty >= max) ? { ...x, qty: x.qty + 1 } : x))} style={qtyBtn(C.tealDark, C.tealSoft)}>+</button>
-                  <span style={{ minWidth: 72, textAlign: "right" as const, fontSize: 15, fontWeight: 800, color: C.orange, whiteSpace: "nowrap" as const }}>{fmt(l.qty * l.unitPrice)}</span>
+                  <span style={{ minWidth: 72, textAlign: "right" as const, fontSize: 15, fontWeight: 800, color: C.orange, whiteSpace: "nowrap" as const }}>{fmt(perimes.returnLineValue(l))}</span>
                   <button onClick={() => setReturns(p => p.filter((_, j) => j !== i))} title="Retirer"
                     style={{ background: "none", border: "none", cursor: "pointer", color: C.muted, fontSize: 15, lineHeight: 1 }}>✕</button>
                 </div>
