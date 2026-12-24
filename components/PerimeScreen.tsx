@@ -900,7 +900,7 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
       <div style={{ flexShrink: 0, margin: "0 20px 14px", background: "#111827", borderRadius: 16, padding: "12px 16px", display: "flex", alignItems: "center", gap: 18, flexWrap: "wrap" as const, ...(wide ? {} : { position: "sticky" as const, bottom: 14 }) }}>
         <div>
           <div style={{ fontSize: 11.5, color: "#9aa4ae" }}>Reprise (décote de {decotePct} % appliquée)</div>
-          <div style={{ fontSize: 18, fontWeight: 800, color: "#ff5a5a" }}>{fmt(returnsTotal)}</div>
+          <div style={{ fontSize: 18, fontWeight: 800, color: "#5eead4" }}>{fmt(returnsTotal)}</div>
         </div>
         <div>
           <div style={{ fontSize: 11.5, color: "#9aa4ae" }}>Échange</div>
