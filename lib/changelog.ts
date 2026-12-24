@@ -8,6 +8,7 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     date: "2026-12-24",
     items: [
+      "Reprise périmés, « Enregistrer, échanger plus tard » : plus de confirmation quand des produits d'échange sont déjà saisis — ils sont gardés avec la reprise en attente et reviennent avec « Faire l'échange ».",
       "Reprise périmés : la page a 3 onglets — Nouvelle reprise périmés, Échanges en attente (avec leur nombre) et Historique (reprises déjà faites pour ce client). « Faire l'échange » ramène sur l'onglet Nouvelle reprise. Le rapport tous clients (export Excel) n'est plus sur la page d'un client : il reste sur le bouton « Périmés » de l'accueil.",
       "Reprise périmés, « Enregistrer, échanger plus tard » : plus aucun devis ni transfert créé dans Odoo. La reprise est gardée sur l'iPad (pastille « échanges en attente », date, nombre d'articles, valeur) ; « Faire l'échange » la recharge, et le BC + le transfert de rebut ne sont créés qu'au moment de l'échange ou de l'avoir. ✕ pour supprimer une reprise en attente. Les quantités en attente sont déduites du reprenable.",
       "Reprise périmés (ex-« Retour périmés ») : nouvelle page pensée pour l'iPad en paysage — « Nouvelle reprise périmés » avec les produits repris à gauche et l'échange à droite, et une barre toujours visible en bas : Reprise (décote de x % appliquée) en rouge, Échange, Écart (devis bloqué si écart > 2 € ; en vert quand il est de 2 € ou moins) et les boutons Enregistrer, échanger plus tard / Avoir / Créer le BC d'échange. Les échanges en attente passent dans une pastille orange en haut.",

@@ -656,6 +656,7 @@ export interface SavedReprise {
   clientName: string;
   createdAt: string;      // ISO
   returns: PerimeLine[];
+  exchanges?: ExchangeLine[];   // échange déjà commencé, repris tel quel
   value: number;          // valeur reprise (décote appliquée)
 }
 const savedKey = (session: odoo.OdooSession) => `reprises-later-${session.uid}`;

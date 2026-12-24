@@ -438,12 +438,13 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
     if (how === "exchange" && (!exchanges.length || gapTooBig)) {
       onToast(`Écart de ${fmt(gap)} entre reprise et échange : 2 € maximum — ajuste l'échange (ou « Échanger plus tard » / « Avoir »)`, "error"); return;
     }
-    if (how !== "exchange" && exchanges.length
-      && !window.confirm(`Les ${exchanges.length} produit(s) d'échange saisis ne seront pas repris ${how === "refund" ? "(avoir à la place de l'échange)" : "(échange à faire plus tard)"}. Continuer ?`)) return;
+    // « Plus tard » : pas de confirmation, l'échange déjà saisi est gardé avec la reprise.
+    if (how === "refund" && exchanges.length
+      && !window.confirm(`Les ${exchanges.length} produit(s) d'échange saisis ne seront pas repris (avoir à la place de l'échange). Continuer ?`)) return;
     if (how === "later") {
       const id = fromSaved || `R${Date.now().toString(36)}`;
       try {
-        await perimes.saveReprise(session, { id, clientId: client.id, clientName: client.name, createdAt: new Date().toISOString(), returns, value: returnsTotal });
+        await perimes.saveReprise(session, { id, clientId: client.id, clientName: client.name, createdAt: new Date().toISOString(), returns, exchanges, value: returnsTotal });
         setReturns([]); setExchanges([]); setFromSaved(null); loadSaved();
         setLastResult({ orderName: "", pickingName: null, stockError: "", kind: "saved" });
         onToast(`Reprise de ${fmt(returnsTotal)} enregistrée sur cet iPad — échange à faire plus tard`, "success");
@@ -568,7 +569,7 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
                 <span style={{ color: C.muted, fontSize: 11 }}>{r.returns.reduce((s, l) => s + l.qty, 0)} unité(s) · {r.returns.length} article(s) · sur cet iPad</span>
                 <span style={{ fontWeight: 700 }}>· reprise {fmt(r.value)}</span>
                 {fromSaved === r.id && <span style={{ fontSize: 11, fontWeight: 700, color: C.tealDark }}>· en cours</span>}
-                <button onClick={() => { setFromSaved(r.id); setReturns(r.returns); setExchanges([]); setTab("new"); setRq(""); setQ(""); setResults([]); setLastResult(null); }}
+                <button onClick={() => { setFromSaved(r.id); setReturns(r.returns); setExchanges(r.exchanges || []); setTab("new"); setRq(""); setQ(""); setResults([]); setLastResult(null); }}
                   style={{ marginLeft: "auto", height: 32, padding: "0 12px", borderRadius: 9, border: "none", background: C.orange, color: "#fff", fontSize: 12, fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}>
                   Faire l&apos;échange
                 </button>
