@@ -5280,15 +5280,16 @@ function CatalogStep({ session, loyaltyPrograms, cart, onQtyChange, freeItems, o
             </span>
             <span style={{ fontSize: 12, fontWeight: 600, color: stockOnly ? C.tealDark : C.textSec, whiteSpace: "nowrap" as const }}>Stock dispo</span>
           </button>
-          {/* Vue dense : une ligne par produit (3 fois plus d'articles à l'écran) */}
-          <button onClick={() => setDense(v => { try { localStorage.setItem("wms_catalog_dense", v ? "0" : "1"); } catch {} return !v; })}
+          {/* Vue dense : une ligne par produit (3 fois plus d'articles à l'écran).
+              MEA et Devis d'implantation : toujours en liste, pas de bouton (24/12/2026). */}
+          {!isOfferView && <button onClick={() => setDense(v => { try { localStorage.setItem("wms_catalog_dense", v ? "0" : "1"); } catch {} return !v; })}
             title={dense ? "Vue cartes (avec images)" : "Vue dense : une ligne par produit"} aria-label="Changer la vue du catalogue"
             style={{ height: 36, padding: "0 11px", gap: 6, flexShrink: 0, borderRadius: 10, background: C.bg, border: `1.5px solid ${C.border}`, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", color: C.textSec, fontFamily: "inherit", fontSize: 12, fontWeight: 600 }}>
             {dense
               ? <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
               : <Icon name="list" size={16} />}
             {dense ? "Cartes" : "Liste"}
-          </button>
+          </button>}
           {/* Compteur résultats */}
           {(activeCatId || isSearching) && (
             <div style={{ fontSize: 12, color: C.muted, flexShrink: 0 }}>
@@ -5340,7 +5341,7 @@ function CatalogStep({ session, loyaltyPrograms, cart, onQtyChange, freeItems, o
                             </span>
                           </div>
                           {/* Variantes : cartes (mode Cartes) ou lignes (mode Liste) */}
-                          {!dense && (
+                          {false && (   /* MEA / implantation : mode Liste seulement (24/12/2026) */
                             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(230px, 1fr))", gap: 10, padding: 12 }}>
                               {g.items.map(t => {
                                 const isApplying = applyingMea === t.id;
@@ -5363,7 +5364,7 @@ function CatalogStep({ session, loyaltyPrograms, cart, onQtyChange, freeItems, o
                               })}
                             </div>
                           )}
-                          {dense && g.items.map((t, i) => {
+                          {g.items.map((t, i) => {
                             const isApplying = applyingMea === t.id;
                             const lineCount = t.sale_order_template_line_ids?.length || 0;
                             return (
