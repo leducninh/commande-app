@@ -8,6 +8,7 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     date: "2026-12-24",
     items: [
+      "Reprise périmés : l'onglet s'appelle « Nouvelle reprise » et la ligne « Les produits repris à gauche, l'échange à droite » est retirée.",
       "Reprise périmés, onglet Échanges en attente : ✕ aussi sur les anciennes reprises Odoo « Échange à faire » — elles sortent de la liste (étiquette retirée), le BC reste tel quel dans Odoo.",
       "Reprise périmés : dans le BC (et l'avoir), la description et la remise des lignes reprises utilisent la décote du barème du Statut client (ex. « décote 20 % ») et non plus une décote recalculée depuis le prix arrondi (20,05 %).",
       "Reprise périmés, « Enregistrer, échanger plus tard » : plus de confirmation quand des produits d'échange sont déjà saisis — ils sont gardés avec la reprise en attente et reviennent avec « Faire l'échange ».",

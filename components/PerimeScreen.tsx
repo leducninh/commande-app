@@ -623,7 +623,7 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
 
       {/* Onglets */}
       <div style={{ display: "flex", gap: 4, margin: "0 20px 12px", borderBottom: `1px solid ${C.border}`, flexShrink: 0, overflowX: "auto" as const, overflowY: "hidden" as const }}>
-        {([["new", "Nouvelle reprise périmés", 0, ""], ["pending", "Échanges en attente", pending.length + saved.length, C.orange], ["history", "Historique", recent.length, C.textSec]] as const).map(([id, lbl, n, col]) => {
+        {([["new", "Nouvelle reprise", 0, ""], ["pending", "Échanges en attente", pending.length + saved.length, C.orange], ["history", "Historique", recent.length, C.textSec]] as const).map(([id, lbl, n, col]) => {
           const on = tab === id;
           return (
             <button key={id} onClick={() => setTab(id)}
@@ -695,21 +695,19 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
           </div>
         )}
 
-        <div style={{ display: "flex", alignItems: "baseline", gap: 10, padding: "2px 0 4px" }}>
+        {(completing || fromSaved) && <div style={{ display: "flex", alignItems: "baseline", gap: 10, padding: "2px 0 4px" }}>
           {completing ? (
             <span style={{ fontSize: 18, fontWeight: 800, color: C.orange }}>Échange de la reprise {completing.name} <span style={{ fontSize: 12.5, fontWeight: 600, color: C.muted }}>— {fmt(completing.value)} à échanger</span></span>
           ) : fromSaved ? (
             <span style={{ fontSize: 16, fontWeight: 800, color: C.orange }}>Reprise en attente — échange</span>
-          ) : (
-            <span style={{ fontSize: 12.5, color: C.muted }}>Les produits repris à gauche, l&apos;échange à droite.</span>
-          )}
+          ) : null}
           {completing && (
             <button onClick={() => { setCompleting(null); setExchanges([]); }}
               style={{ marginLeft: "auto", background: "none", border: "none", cursor: "pointer", fontFamily: "inherit", fontSize: 12, fontWeight: 700, color: C.muted }}>
               ✕ Fermer
             </button>
           )}
-        </div>
+        </div>}
       </div>
 
       {/* Deux colonnes : reprise | échange */}
