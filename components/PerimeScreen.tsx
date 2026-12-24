@@ -615,7 +615,7 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
         <div style={{ flex: 1, minWidth: 260 }}>
           <div style={{ fontSize: 24, fontWeight: 800, color: C.text, lineHeight: 1.15 }}>Reprise périmés</div>
           <div style={{ fontSize: 12.5, color: C.muted, marginTop: 2 }}>
-            {statut && <>{resolved.source === "reseau" ? "Réseau" : "Statut"} : <strong style={{ color: C.textSec }}>{statut}</strong> — reprise {Math.round(bareme.taux * 100)} %</>}
+            {statut && <>{resolved.source === "reseau" ? "Réseau" : "Statut"} : <strong style={{ color: C.textSec }}>{statut}</strong> — décote {decotePct} %</>}
           </div>
         </div>
       </div>
