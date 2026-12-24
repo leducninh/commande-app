@@ -8,6 +8,7 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     date: "2026-12-24",
     items: [
+      "Reprise périmés : l'emplacement de rebut (« Rebut … ») n'est plus affiché sous le titre.",
       "Reprise périmés : dans la barre du bas, le montant repris passe en turquoise (au lieu du rouge).",
       "Reprise périmés : l'onglet s'appelle « Nouvelle reprise » et la ligne « Les produits repris à gauche, l'échange à droite » est retirée.",
       "Reprise périmés, onglet Échanges en attente : ✕ aussi sur les anciennes reprises Odoo « Échange à faire » — elles sortent de la liste (étiquette retirée), le BC reste tel quel dans Odoo.",
