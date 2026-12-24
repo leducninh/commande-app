@@ -140,7 +140,9 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
   onDone: () => void;
   onOpenReport: () => void;   // écran Périmés tous clients (+ export Excel)
 }) {
-  void onDone;
+  void onDone; void onOpenReport;   // rapport tous clients : bouton « Périmés » de l'accueil
+  // Trois onglets d'une même page (24/12/2026).
+  const [tab, setTab] = useState<"new" | "pending" | "history">("new");
   // iPad paysage : reprise à gauche, échange à droite (24/12/2026). En dessous
   // de 900 px, les deux colonnes passent l'une sous l'autre.
   const [wide, setWide] = useState(true);
@@ -182,7 +184,6 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
   const [recent, setRecent] = useState<any[]>([]);
   // Reprises enregistrées « échange plus tard » : en attente d'échange.
   const [pending, setPending] = useState<any[]>([]);
-  const [showPending, setShowPending] = useState(false);
   // Reprises « échanger plus tard » gardées sur cet appareil (pas dans Odoo).
   const [saved, setSaved] = useState<perimes.SavedReprise[]>([]);
   const [fromSaved, setFromSaved] = useState<string | null>(null);
@@ -212,7 +213,6 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
   // BC dont on complète l'échange (valeur reprise = −total du BC).
   const [completing, setCompleting] = useState<{ id: number; name: string; value: number } | null>(null);
   // Historique : page à part, lignes de tous les BC chargées à l'ouverture.
-  const [showHistory, setShowHistory] = useState(false);
   const [historyLines, setHistoryLines] = useState<Record<number, any[]> | null>(null);
   const [openOrder, setOpenOrder] = useState<number | null>(null);
   // Toutes les fiches res.partner du même client (société, adresses, doublons de
@@ -251,9 +251,9 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
     perimes.recentReprises(session, client.id).then(setRecent).catch(() => setRecent([]));
   };
   useEffect(() => { loadRecent(); setHistoryLines(null); }, [client.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (tab === "history") void openHistory(); }, [tab, recent]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const openHistory = async () => {
-    setShowHistory(true);
     if (historyLines || !recent.length) return;
     try {
       const rows = await odoo.searchRead(session, "sale.order.line",
@@ -262,7 +262,7 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
       const by: Record<number, any[]> = {};
       for (const r of rows) (by[r.order_id[0]] ||= []).push(r);
       setHistoryLines(by);
-    } catch { setHistoryLines({}); }
+    } catch { setHistoryLines(null); }   // réessayé à la prochaine ouverture de l'onglet
   };
   // Valeur reprise d'un BC = lignes négatives, hors ligne d'ajustement du solde.
   const repriseValue = (lines: any[]) => -lines
@@ -506,15 +506,11 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
   const card = { background: C.white, border: `1px solid ${C.border}`, borderRadius: 16, padding: 14, display: "flex", flexDirection: "column" as const, gap: 10, minHeight: 0, ...(wide ? { overflowY: "auto" as const } : {}) };
   const qtyBtn = (color: string, bg: string) => ({ width: 32, height: 32, borderRadius: 8, background: bg, border: "none", cursor: "pointer", fontSize: 16, fontWeight: 800, color, fontFamily: "inherit" });
 
-  // Page « Historique des périmés » de ce client.
-  if (showHistory) return (
-    <div style={{ flex: 1, overflowY: "auto" as const, padding: "24px 20px" }}>
-      <div style={{ maxWidth: 640, margin: "0 auto" }}>
-        <div style={{ fontSize: 13, color: C.muted, marginBottom: 4 }}>{client.name}</div>
-        <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 12 }}>
-          <button onClick={() => setShowHistory(false)} style={btn({ border: `1px solid ${C.border}`, color: C.textSec })}>← Retour</button>
-          <div style={{ flex: 1, fontSize: 22, fontWeight: 800, color: C.text }}>Historique des périmés ({recent.length})</div>
-        </div>
+  // Onglet « Historique » : reprises déjà faites pour ce client.
+  const historyView = (
+    <div style={{ flex: 1, minHeight: 0, overflowY: "auto" as const, padding: "4px 20px 20px" }}>
+      <div style={{ maxWidth: 760 }}>
+        {recent.length === 0 && <div style={{ fontSize: 13, color: C.muted, padding: "10px 2px" }}>Aucune reprise de périmés pour ce client.</div>}
         {historyLines && (
           <div style={{ fontSize: 13, fontWeight: 700, color: C.textSec, marginBottom: 10 }}>
             Repris au total : <span style={{ color: C.orange }}>{fmt(recent.reduce((s, o) => s + repriseValue(historyLines[o.id] || []), 0))}</span>
@@ -557,41 +553,22 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
     </div>
   );
 
-  const canBC = !submitting && returns.length > 0 && !sansReprise && exchanges.length > 0 && gapOk;
-  const canComplete = !submitting && exchanges.length > 0 && gapOk;
-
-  return (
-    <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" as const, background: C.bg, ...(wide ? { overflow: "hidden" } : { overflowY: "auto" as const }) }}>
-      {/* En-tête */}
-      <div style={{ padding: "14px 20px 8px", display: "flex", alignItems: "flex-start", gap: 10, flexWrap: "wrap" as const }}>
-        <div style={{ flex: 1, minWidth: 260 }}>
-          <div style={{ fontSize: 24, fontWeight: 800, color: C.text, lineHeight: 1.15 }}>Reprise périmés</div>
-          <div style={{ fontSize: 12.5, color: C.muted, marginTop: 2 }}>
-            {statut && <>{resolved.source === "reseau" ? "Réseau" : "Statut"} : <strong style={{ color: C.textSec }}>{statut}</strong> — reprise {Math.round(bareme.taux * 100)} % · </>}
-            Rebut : <strong style={{ color: C.textSec }}>{locationLabel}</strong>
-          </div>
-        </div>
-        {pending.length + saved.length > 0 && !completing && (
-          <button onClick={() => setShowPending(v => !v)}
-            style={btn({ background: C.orangeSoft, border: `1.5px solid ${C.orange}55`, color: C.orange })}>
-            ⚠ {pending.length + saved.length} échange{pending.length + saved.length > 1 ? "s" : ""} en attente {showPending ? "▴" : "›"}
-          </button>
-        )}
-        {recent.length > 0 && <button onClick={openHistory} style={btn()}>Historique des périmés ({recent.length})</button>}
-        <button onClick={onOpenReport} title="Toutes les reprises, tous clients — export Excel" style={btn()}>Tous les clients ↗</button>
-      </div>
-
-      <div style={{ padding: "0 20px", display: "flex", flexDirection: "column" as const, gap: 8 }}>
+  // Onglet « Échanges en attente » : reprises gardées sur l'iPad + anciennes reprises Odoo « Échange à faire ».
+  const pendingView = (
+    <div style={{ flex: 1, minHeight: 0, overflowY: "auto" as const, padding: "4px 20px 20px" }}>
+      <div style={{ maxWidth: 760 }}>
         {/* Échanges en attente (« échanger plus tard ») */}
-        {showPending && pending.length + saved.length > 0 && !completing && (
-          <div style={{ background: C.orangeSoft, border: `1px solid ${C.orange}44`, borderRadius: 12, padding: "8px 12px" }}>
+        {pending.length + saved.length === 0 ? (
+          <div style={{ fontSize: 13, color: C.muted, padding: "10px 2px" }}>Aucun échange en attente pour ce client.</div>
+        ) : (
+          <div style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 12, padding: "8px 14px", display: "flex", flexDirection: "column" as const, gap: 2 }}>
             {saved.map(r => (
               <div key={r.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "4px 0", fontSize: 12.5, color: C.textSec }}>
                 <span style={{ fontWeight: 800, color: C.orange }}>{new Date(r.createdAt).toLocaleDateString("fr-FR")}</span>
                 <span style={{ color: C.muted, fontSize: 11 }}>{r.returns.reduce((s, l) => s + l.qty, 0)} unité(s) · {r.returns.length} article(s) · sur cet iPad</span>
                 <span style={{ fontWeight: 700 }}>· reprise {fmt(r.value)}</span>
                 {fromSaved === r.id && <span style={{ fontSize: 11, fontWeight: 700, color: C.tealDark }}>· en cours</span>}
-                <button onClick={() => { setFromSaved(r.id); setReturns(r.returns); setExchanges([]); setShowPending(false); setRq(""); setQ(""); setResults([]); setLastResult(null); }}
+                <button onClick={() => { setFromSaved(r.id); setReturns(r.returns); setExchanges([]); setTab("new"); setRq(""); setQ(""); setResults([]); setLastResult(null); }}
                   style={{ marginLeft: "auto", height: 32, padding: "0 12px", borderRadius: 9, border: "none", background: C.orange, color: "#fff", fontSize: 12, fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}>
                   Faire l&apos;échange
                 </button>
@@ -608,7 +585,7 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
                 <OdooLink session={session} id={o.id} label={o.name} />
                 <span style={{ color: C.muted, fontSize: 11 }}>{String(o.date_order || "").slice(0, 10)}</span>
                 <span style={{ fontWeight: 700 }}>· reprise {fmt(-(o.amount_total || 0))}</span>
-                <button onClick={() => { setCompleting({ id: o.id, name: o.name, value: -(o.amount_total || 0) }); setShowPending(false); setReturns([]); setExchanges([]); setQ(""); setResults([]); setRq(""); }}
+                <button onClick={() => { setCompleting({ id: o.id, name: o.name, value: -(o.amount_total || 0) }); setTab("new"); setReturns([]); setExchanges([]); setQ(""); setResults([]); setRq(""); }}
                   style={{ marginLeft: "auto", height: 32, padding: "0 12px", borderRadius: 9, border: "none", background: C.orange, color: "#fff", fontSize: 12, fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}>
                   Faire l&apos;échange
                 </button>
@@ -617,6 +594,45 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
           </div>
         )}
 
+      </div>
+    </div>
+  );
+
+  const canBC = !submitting && returns.length > 0 && !sansReprise && exchanges.length > 0 && gapOk;
+  const canComplete = !submitting && exchanges.length > 0 && gapOk;
+
+  return (
+    <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" as const, background: C.bg, ...(wide ? { overflow: "hidden" } : { overflowY: "auto" as const }) }}>
+      {/* En-tête */}
+      <div style={{ padding: "14px 20px 8px", display: "flex", alignItems: "flex-start", gap: 10, flexWrap: "wrap" as const }}>
+        <div style={{ flex: 1, minWidth: 260 }}>
+          <div style={{ fontSize: 24, fontWeight: 800, color: C.text, lineHeight: 1.15 }}>Reprise périmés</div>
+          <div style={{ fontSize: 12.5, color: C.muted, marginTop: 2 }}>
+            {statut && <>{resolved.source === "reseau" ? "Réseau" : "Statut"} : <strong style={{ color: C.textSec }}>{statut}</strong> — reprise {Math.round(bareme.taux * 100)} % · </>}
+            Rebut : <strong style={{ color: C.textSec }}>{locationLabel}</strong>
+          </div>
+        </div>
+      </div>
+
+      {/* Onglets */}
+      <div style={{ display: "flex", gap: 4, margin: "0 20px 12px", borderBottom: `1px solid ${C.border}`, flexShrink: 0, overflowX: "auto" as const, overflowY: "hidden" as const }}>
+        {([["new", "Nouvelle reprise périmés", 0, ""], ["pending", "Échanges en attente", pending.length + saved.length, C.orange], ["history", "Historique", recent.length, C.textSec]] as const).map(([id, lbl, n, col]) => {
+          const on = tab === id;
+          return (
+            <button key={id} onClick={() => setTab(id)}
+              style={{ padding: "9px 16px", marginBottom: -1, background: "none", border: "none", borderBottom: `3px solid ${on ? C.teal : "transparent"}`, cursor: "pointer", fontFamily: "inherit", fontSize: 14, fontWeight: on ? 800 : 700, color: on ? C.tealDark : C.muted, whiteSpace: "nowrap" as const, display: "flex", alignItems: "center", gap: 6 }}>
+              {lbl}
+              {n > 0 && <span style={{ background: id === "pending" ? C.orangeSoft : C.bg, color: col, borderRadius: 999, padding: "1px 8px", fontSize: 12, fontWeight: 800 }}>{n}</span>}
+            </button>
+          );
+        })}
+      </div>
+
+      {tab === "pending" && pendingView}
+      {tab === "history" && historyView}
+      {tab === "new" && <>
+
+      <div style={{ padding: "0 20px", display: "flex", flexDirection: "column" as const, gap: 8 }}>
         {/* Taux à 0 : soit Partenaire, soit un statut absent du barème. */}
         {sansReprise && (
           <div style={{ background: C.redSoft, border: `1px solid ${C.red}44`, borderRadius: 12, padding: "10px 13px", fontSize: 12.5, color: C.red, lineHeight: 1.5 }}>
@@ -641,9 +657,9 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
                   ? <>Avoir client <strong>validé</strong> sur {client.name} (moins de {perimes.REFUND_AUTO_LIMIT} € HT) — Facturation → Avoirs, référence <strong>{lastResult.orderName}</strong>.</>
                   : <>Avoir client <strong>en brouillon</strong> sur {client.name} ({perimes.REFUND_AUTO_LIMIT} € HT ou plus){lastResult.refundNotified ? <> — <strong>e-mail envoyé à {lastResult.refundNotified}</strong> pour validation</> : null}. Référence <strong>{lastResult.orderName}</strong> (Facturation → Avoirs).</>)
                 : lastResult.kind === "later"
-                ? <>Reprise enregistrée, <strong>échange à faire</strong> : retrouve-la dans « échanges en attente » en haut de cet écran.</>
+                ? <>Reprise enregistrée, <strong>échange à faire</strong> : retrouve-la dans l&apos;onglet « Échanges en attente ».</>
                 : lastResult.kind === "completed" ? null
-                : lastResult.kind === "saved" ? <>Gardée <strong>sur cet iPad</strong>, rien n&apos;est créé dans Odoo pour l&apos;instant. Retrouve-la dans « échanges en attente » en haut de cet écran : le BC et le transfert de rebut seront créés au moment de l&apos;échange (ou de l&apos;avoir).</>
+                : lastResult.kind === "saved" ? <>Gardée <strong>sur cet iPad</strong>, rien n&apos;est créé dans Odoo pour l&apos;instant. Retrouve-la dans l&apos;onglet « Échanges en attente » : le BC et le transfert de rebut seront créés au moment de l&apos;échange (ou de l&apos;avoir).</>
                 : <>C&apos;est un <strong>devis</strong> sur {client.name}. Dans Odoo : Ventes → Devis, ou cherche la référence <strong>{lastResult.orderName}</strong>.</>}
             </div>
             {lastResult.refundError && <div style={{ fontSize: 11.5, color: C.orange, marginTop: 4 }}>Avoir : {lastResult.refundError}</div>}
@@ -675,10 +691,11 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
         <div style={{ display: "flex", alignItems: "baseline", gap: 10, padding: "2px 0 4px" }}>
           {completing ? (
             <span style={{ fontSize: 18, fontWeight: 800, color: C.orange }}>Échange de la reprise {completing.name} <span style={{ fontSize: 12.5, fontWeight: 600, color: C.muted }}>— {fmt(completing.value)} à échanger</span></span>
-          ) : <>
-            <span style={{ fontSize: 18, fontWeight: 800, color: C.tealDark }}>{fromSaved ? "Reprise en attente — échange" : "Nouvelle reprise périmés"}</span>
-            <span style={{ fontSize: 12.5, color: C.muted }}>les produits repris à gauche, l&apos;échange à droite</span>
-          </>}
+          ) : fromSaved ? (
+            <span style={{ fontSize: 16, fontWeight: 800, color: C.orange }}>Reprise en attente — échange</span>
+          ) : (
+            <span style={{ fontSize: 12.5, color: C.muted }}>Les produits repris à gauche, l&apos;échange à droite.</span>
+          )}
           {completing && (
             <button onClick={() => { setCompleting(null); setExchanges([]); }}
               style={{ marginLeft: "auto", background: "none", border: "none", cursor: "pointer", fontFamily: "inherit", fontSize: 12, fontWeight: 700, color: C.muted }}>
@@ -912,6 +929,7 @@ export default function PerimeScreen({ session, client, priceItems, freeTypes, o
           </button>
         </>}
       </div>
+      </>}
     </div>
   );
 }
